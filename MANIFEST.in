@@ -1,0 +1,6 @@
+include LICENSE
+include README.md
+include pyproject.toml
+recursive-include src/better_drops_miner/lang *.json
+recursive-include src/better_drops_miner/web *
+recursive-include tests *.py

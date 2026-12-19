@@ -1,0 +1,104 @@
+# Better Drops Miner (headless web UI)
+
+A headless Twitch drops miner with a local web interface served by the miner process. It needs no desktop or display, so you can run it on a server.
+
+## Installation
+
+Requires Python 3.10 or newer.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install .
+```
+
+For development, install in editable mode with the test dependencies:
+
+```bash
+pip install -e ".[dev]"
+```
+
+## Usage
+
+Start the server with either the installed command or the module entrypoint:
+
+```bash
+drops-miner
+# or
+python3 -m better_drops_miner
+```
+
+Then open <http://127.0.0.1:8080> in a browser.
+
+Options:
+
+```text
+--host HOST        Web UI bind address (default: 127.0.0.1)
+--port PORT        Web UI port (default: 8080; 0 picks a free port)
+--data-dir DIR     Directory for settings, cookies, caches, and logs
+                   (default: current directory)
+-v                 Increase logging verbosity (repeat up to 4 times)
+--log              Write logs to log.txt in the data directory
+--dump             Record raw Twitch responses to dump.dat
+--version          Print the version
+```
+
+The data directory can also be set with the `DROPS_MINER_DATA_DIR` environment variable. Its files include `settings.json`, `cookies.jar`, `cache/`, and the optional logs. `--data-dir` takes precedence over the environment variable, and the environment variable takes precedence over the current directory.
+
+Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `SIGTERM`.
+
+## Web interface
+
+- **Main**: miner status, campaign/drop progress, selected and watched channels, websocket status, and live output log.
+- **Inventory**: campaign list with progress, rewards, allowed channels, filters, and account link status.
+- **Settings**: language, priority mode, proxy, dark mode, notifications, badge/emote support, extra available-drops check, and priority and exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
+- **Help**: useful links and token invalidation.
+
+Settings take effect immediately. Changes to the priority/exclude lists, priority mode, or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
+
+## Login
+
+The original Android app OAuth device flow is no longer accepted by Twitch, so the web UI uses the implicit authorization flow:
+
+1. On startup, the login panel shows an **Open Twitch authorization page** link.
+2. Authorize the application in your browser. Twitch redirects to `https://www.twitch.tv/` with an access token in the URL fragment (`#access_token=...`).
+3. Copy the complete redirected address from the browser's address bar and paste it into **Redirect URL**, then press **Complete login**.
+4. The miner validates the token and stores the session in `cookies.jar` inside the data directory.
+
+The pasted URL is sent only to the local miner server. Repeated invalid tokens are rejected with an error and the authorization prompt remains available.
+
+## Development
+
+Run the test suite from the repository root:
+
+```bash
+python3 -m unittest discover -v
+# or, when pytest is installed:
+pytest
+```
+
+Project layout:
+
+```text
+pyproject.toml
+src/better_drops_miner/
+  __init__.py
+  __main__.py
+  main.py
+  webgui.py
+  twitch.py
+  ...
+  lang/
+  web/
+tests/
+```
+
+## Notes
+
+- This port keeps the original engine behavior and focuses on headless operation. Tray notifications are delivered as in-browser toasts when enabled.
+- Images and rewards are loaded directly from Twitch CDN URLs in the browser.
+- If the miner terminates with a fatal error, the web server stays up so the error and log can be inspected. Close it with **Stop server** or a signal.
+
+## Credits
+
+Based on DevilXD's [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner), which served as the source and inspiration for this port.

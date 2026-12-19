@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Better Drops Miner</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" id="brand-icon" aria-hidden="true">⛏️</span>
+      <div>
+        <h1>Better Drops Miner</h1>
+        <div class="brand-sub">v<span id="version">…</span></div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="connection" class="connection is-connecting" title="Web UI event stream">
+        <span class="conn-dot"></span><span id="connection-text">Connecting…</span>
+      </span>
+      <button id="close-server-btn" class="btn btn-danger" type="button">Stop server</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Main navigation">
+    <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="main" id="tab-main-btn">Main</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tab-inventory-btn">Inventory</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-settings-btn">Settings</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="help" id="tab-help-btn">Help</button>
+  </nav>
+
+  <main class="content">
+    <!-- MAIN TAB -->
+    <section id="tab-main" class="tab-panel is-active" role="tabpanel">
+      <div class="card status-card">
+        <div class="status-main">
+          <div class="status-icon" id="process-icon" aria-hidden="true">⛏️</div>
+          <div class="status-copy">
+            <div class="card-title" id="lbl-status-name">Status</div>
+            <div class="status-text" id="status-text">—</div>
+          </div>
+        </div>
+        <div class="status-meta">
+          <span class="pill" id="process-state-pill">—</span>
+          <span class="pill" id="process-close-pill">—</span>
+        </div>
+      </div>
+
+      <section id="fatal-error-box" class="card fatal-card hidden">
+        <div class="card-head">
+          <h2 class="card-title">Fatal error</h2>
+        </div>
+        <pre id="fatal-error-text" class="log-output"></pre>
+      </section>
+
+      <div class="main-grid">
+        <div class="main-col">
+          <!-- Campaign progress -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-progress-name">Campaign Progress</h2>
+            </div>
+            <div id="progress-body">
+              <div class="progress-block">
+                <div class="progress-row">
+                  <span class="muted" id="lbl-progress-game">Game:</span>
+                  <span id="progress-game">...</span>
+                </div>
+                <div class="progress-row">
+                  <span class="muted" id="lbl-progress-campaign">Campaign:</span>
+                  <span id="progress-campaign">...</span>
+                </div>
+                <div class="progress-row">
+                  <span class="muted" id="lbl-progress-campaign-progress">Progress:</span>
+                  <span id="progress-campaign-pct">-%</span>
+                </div>
+                <div class="progress-row">
+                  <span class="muted">&nbsp;</span>
+                  <span id="progress-campaign-remaining">—</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill" id="progress-campaign-bar"></div></div>
+              </div>
+              <hr class="sep">
+              <div class="progress-block">
+                <div class="progress-row">
+                  <span class="muted" id="lbl-progress-drop">Drop:</span>
+                  <span id="progress-drop">...</span>
+                </div>
+                <div class="progress-row">
+                  <span class="muted" id="lbl-progress-drop-progress">Progress:</span>
+                  <span id="progress-drop-pct">-%</span>
+                </div>
+                <div class="progress-row">
+                  <span class="muted">&nbsp;</span>
+                  <span id="progress-drop-remaining">—</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill" id="progress-drop-bar"></div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Channels -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-channels-name">Channels</h2>
+              <div class="card-actions">
+                <span class="muted" id="channels-count"></span>
+                <button id="switch-channel-btn" class="btn btn-primary" type="button" disabled>Switch</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="channels-table">
+                <thead>
+                  <tr>
+                    <th id="th-channel">Channel</th>
+                    <th id="th-status">Status</th>
+                    <th id="th-game">Game</th>
+                    <th class="center" title="Drops enabled">🎁</th>
+                    <th class="center" title="ACL based">📋</th>
+                    <th id="th-viewers" class="right">Viewers</th>
+                  </tr>
+                </thead>
+                <tbody id="channels-tbody">
+                  <tr><td colspan="6" class="empty-cell">No channels.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div class="main-col side-col">
+          <!-- Login -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-login-name">Login Form</h2>
+              <span class="pill" id="login-phase-pill">—</span>
+            </div>
+            <div class="login-summary">
+              <div>
+                <div class="muted small" id="lbl-login-status">Status</div>
+                <div id="login-status">Logged out</div>
+              </div>
+              <div>
+                <div class="muted small" id="lbl-login-userid">User ID</div>
+                <div id="login-userid">—</div>
+              </div>
+            </div>
+            <div id="login-error" class="alert alert-error hidden"></div>
+
+            <div id="authorization-box" class="device-code hidden">
+              <div class="device-code-label">Authorize this miner on Twitch:</div>
+              <a id="authorize-link" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener noreferrer">Open Twitch authorization page</a>
+              <ol class="auth-steps">
+                <li>Log in to Twitch in the opened tab, if asked.</li>
+                <li>After authorizing, you are redirected to twitch.tv. Copy the <strong>full address</strong> from the address bar (it contains <code>#access_token=…</code>).</li>
+                <li>Paste the full address below and press <strong>Complete login</strong>.</li>
+              </ol>
+              <form id="redirect-form" class="login-form" autocomplete="off">
+                <label for="redirect-url-input">Redirect URL</label>
+                <input id="redirect-url-input" name="redirect_url" type="text" placeholder="https://www.twitch.tv/#access_token=..." spellcheck="false" autocomplete="off">
+                <button type="submit" class="btn btn-primary btn-block" id="redirect-submit-btn">Complete login</button>
+              </form>
+              <div class="muted small">Paste the URL only into this miner. It is sent to your local server and used to obtain your Twitch access token.</div>
+            </div>
+
+            <form id="login-form" class="login-form hidden" autocomplete="off">
+              <label for="login-username" id="lbl-login-username">Username</label>
+              <input id="login-username" name="username" type="text" autocomplete="username" maxlength="25">
+              <label for="login-password" id="lbl-login-password">Password</label>
+              <input id="login-password" name="password" type="password" autocomplete="current-password">
+              <label for="login-token" id="lbl-login-token">2FA code (optional)</label>
+              <input id="login-token" name="token" type="text" autocomplete="one-time-code">
+              <button class="btn btn-primary btn-block" type="submit" id="login-submit-btn">Login</button>
+            </form>
+
+            <div class="login-actions">
+              <button id="invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate token (log out)</button>
+            </div>
+          </section>
+
+          <!-- Websocket status -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-websockets-name">Websocket Status</h2>
+            </div>
+            <div id="websockets-list" class="ws-list"></div>
+          </section>
+
+          <!-- Output log -->
+          <section class="card log-card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-output-name">Output</h2>
+              <button id="scroll-log-btn" class="btn btn-small" type="button">Scroll to bottom</button>
+            </div>
+            <pre id="log-output" class="log-output" aria-live="polite"></pre>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- INVENTORY TAB -->
+    <section id="tab-inventory" class="tab-panel" role="tabpanel">
+      <div class="card filter-card">
+        <div class="filter-head">
+          <h2 class="card-title" id="lbl-inv-filter-name">Filter</h2>
+          <button id="refresh-inventory-btn" class="btn btn-primary" type="button">Refresh</button>
+        </div>
+        <div class="filter-options">
+          <label class="check"><input type="checkbox" id="filter-not-linked"> <span id="lbl-filter-not-linked">Not linked</span></label>
+          <label class="check"><input type="checkbox" id="filter-upcoming" checked> <span id="lbl-filter-upcoming">Upcoming</span></label>
+          <label class="check"><input type="checkbox" id="filter-expired"> <span id="lbl-filter-expired">Expired</span></label>
+          <label class="check"><input type="checkbox" id="filter-excluded"> <span id="lbl-filter-excluded">Excluded</span></label>
+          <label class="check"><input type="checkbox" id="filter-finished"> <span id="lbl-filter-finished">Finished</span></label>
+        </div>
+      </div>
+      <div id="inventory-list" class="inventory-list">
+        <div class="empty-state">No campaigns loaded yet. Log in to fetch your inventory.</div>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="tab-settings" class="tab-panel" role="tabpanel">
+      <div class="settings-grid">
+        <div class="settings-col">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-settings-general">General</h2>
+            </div>
+            <div class="form-grid">
+              <label for="setting-language" class="form-label">Language 🌐</label>
+              <select id="setting-language"></select>
+
+              <label for="setting-priority-mode" class="form-label" id="lbl-setting-priority-mode">Priority mode</label>
+              <select id="setting-priority-mode"></select>
+
+              <label for="setting-dark-mode" class="form-label" id="lbl-setting-dark-mode">Dark mode</label>
+              <label class="switch"><input type="checkbox" id="setting-dark-mode"><span class="slider"></span></label>
+
+              <label for="setting-proxy" class="form-label" id="lbl-setting-proxy">Proxy</label>
+              <div class="proxy-row">
+                <input id="setting-proxy" type="text" placeholder="http://username:password@address:port" spellcheck="false">
+                <button id="save-proxy-btn" class="btn btn-small" type="button">Apply</button>
+              </div>
+
+              <label for="setting-tray-notifications" class="form-label" id="lbl-setting-tray-notifications">Tray notifications</label>
+              <label class="switch"><input type="checkbox" id="setting-tray-notifications"><span class="slider"></span></label>
+
+              <label for="setting-autostart-tray" class="form-label" id="lbl-setting-tray">Autostart into tray</label>
+              <label class="switch"><input type="checkbox" id="setting-autostart-tray"><span class="slider"></span></label>
+            </div>
+          </section>
+
+          <section class="card advanced-card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-settings-advanced">Advanced</h2>
+            </div>
+            <div class="warning-text">
+              <strong id="lbl-advanced-warning">Warning!</strong>
+              <span id="lbl-advanced-warning-text">Badges and emotes: campaigns with badge or emote rewards are treated as eligible even when your account is not linked, and only partially supported — mixed campaigns can waste time on drops that cannot be earned. Available drops check: makes an extra Twitch request per channel; if it returns nothing, the channel is marked as having no drops and may never be watched.</span>
+            </div>
+            <div class="form-grid">
+              <label for="setting-enable-badges-emotes" class="form-label" id="lbl-setting-badges">Enable partial support for badges and emotes</label>
+              <label class="switch"><input type="checkbox" id="setting-enable-badges-emotes"><span class="slider"></span></label>
+
+              <label for="setting-available-drops-check" class="form-label" id="lbl-setting-available-drops">Enable extra available drops check</label>
+              <label class="switch"><input type="checkbox" id="setting-available-drops-check"><span class="slider"></span></label>
+            </div>
+          </section>
+
+        </div>
+
+        <div class="settings-col">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-settings-priority">Priority</h2>
+            </div>
+            <form id="priority-add-form" class="list-add-row" autocomplete="off">
+              <input id="priority-input" list="game-names" type="text" placeholder="Game name" aria-label="Game name">
+              <button class="btn btn-primary" type="submit">➕</button>
+            </form>
+            <ul id="priority-list" class="game-list" tabindex="0"></ul>
+            <div class="list-actions">
+              <button class="btn btn-small" type="button" data-priority-action="top" title="Move to top">⤒</button>
+              <button class="btn btn-small" type="button" data-priority-action="up" title="Move up">↑</button>
+              <button class="btn btn-small" type="button" data-priority-action="down" title="Move down">↓</button>
+              <button class="btn btn-small" type="button" data-priority-action="bottom" title="Move to bottom">⤓</button>
+              <button class="btn btn-small btn-danger-outline" type="button" data-priority-action="delete" title="Remove">❌</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-settings-exclude">Exclude</h2>
+            </div>
+            <form id="exclude-add-form" class="list-add-row" autocomplete="off">
+              <input id="exclude-input" list="game-names" type="text" placeholder="Game name" aria-label="Game name">
+              <button class="btn btn-primary" type="submit">➕</button>
+            </form>
+            <ul id="exclude-list" class="game-list" tabindex="0"></ul>
+            <div class="list-actions">
+              <button class="btn btn-small btn-danger-outline" type="button" id="exclude-delete-btn" title="Remove">❌</button>
+            </div>
+            <datalist id="game-names"></datalist>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- HELP TAB -->
+    <section id="tab-help" class="tab-panel" role="tabpanel">
+      <div class="help-grid">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-help-links">Useful Links</h2>
+          </div>
+          <div class="help-links">
+            <a href="https://www.twitch.tv/drops/inventory" target="_blank" rel="noopener noreferrer" id="lbl-help-link-inventory">See Twitch inventory</a>
+            <a href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener noreferrer" id="lbl-help-link-campaigns">See all campaigns and manage account links</a>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-help-how">How It Works</h2>
+          </div>
+          <p class="help-text" id="help-how-text"></p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-help-started">Getting Started</h2>
+          </div>
+          <p class="help-text" id="help-started-text"></p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-help-invalidate">Invalidate</h2>
+          </div>
+          <p class="help-text" id="lbl-help-invalidate-text">Invalidate the authentication token (log out):</p>
+          <button id="help-invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate</button>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="shutdown-overlay" class="shutdown-overlay hidden">
+    <div class="shutdown-box">
+      <h2>Server stopped</h2>
+      <p>The miner process has been stopped. You can close this tab.</p>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

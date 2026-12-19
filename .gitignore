@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+env/
+
+# Runtime data
+cache/
+log.txt
+dump.dat
+lock.file
+cookies.jar
+settings.json
+*.new
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
