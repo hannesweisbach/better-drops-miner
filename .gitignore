@@ -16,7 +16,6 @@ htmlcov/
 env/
 
 # Runtime data
-kick_chrome_profile/
 cache/
 log.txt
 dump.dat

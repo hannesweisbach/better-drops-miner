@@ -241,10 +241,10 @@
           <span class="pill" id="kick-token-state">No token</span>
         </div>
         <p class="muted small">
-          Watching Kick streams requires Google Chrome and the optional kick extra
-          (<code>pip install ".[kick]"</code>). Paste your Kick
-          <code>session_token</code> cookie value (log in at kick.com, then copy it from
-          DevTools → Application → Cookies) and enable Kick below. Leave empty and save to clear it.
+          Paste your Kick <code>session_token</code> cookie value (log in at kick.com, then
+          copy it from DevTools → Application → Cookies) and enable Kick below. Watching is
+          stream-less: the miner reports watch events over Kick's viewer WebSocket, so no
+          video is downloaded. Leave empty and save to clear it.
         </p>
         <form id="kick-token-form" class="login-form" autocomplete="off">
           <label for="kick-token-input">Kick session token</label>

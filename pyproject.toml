@@ -34,10 +34,6 @@ dependencies = [
 dev = [
     "pytest>=8.0",
 ]
-kick = [
-    "selenium>=4.15",
-    "undetected-chromedriver>=3.5",
-]
 
 [project.scripts]
 drops-miner = "better_drops_miner.main:main"

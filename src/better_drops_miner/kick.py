@@ -4,18 +4,16 @@ import asyncio
 import json
 import logging
 import math
-import re
-import shutil
-import subprocess
-import threading
+import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, TYPE_CHECKING
 
 import aiohttp
+from yarl import URL
 
-from .constants import CALL, WORKING_DIR
+from .constants import CALL
 from .selection import GameRules
 from .utils import timestamp
 
@@ -28,7 +26,13 @@ KICK_API_BASE = "https://web.kick.com/api/v1"
 KICK_CHANNEL_API = "https://kick.com/api/v2/channels"
 KICK_CDN = "https://ext.cdn.kick.com"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-PROFILE_DIR = WORKING_DIR / "kick_chrome_profile"
+
+# Viewer-websocket constants, taken from Kick's own web client bundle.
+VIEWER_TOKEN_URL = "https://websockets.kick.com/viewer/v1/token"
+VIEWER_WS_URL = "wss://websockets.kick.com/viewer/v1/connect"
+KICK_CLIENT_TOKEN = "e1393935a959b4020a4491574f6490129f678acdaa92760471263db43487f823"
+HANDSHAKE_EVERY = 15.0
+PING_EVERY = 30.0
 
 POLL_INTERVAL = 30.0
 IDLE_INTERVAL = 60.0
@@ -61,6 +65,17 @@ def _absolute_image(url: Any) -> str:
     if url.startswith("http"):
         return url
     return f"{KICK_CDN}/{url.lstrip('/')}"
+
+
+def _num(value: Any) -> Any:
+    """Send numeric ids as numbers, leave anything else untouched."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return value
 
 
 @dataclass
@@ -179,6 +194,9 @@ class KickChannelStatus:
     is_live: bool
     category_ids: list[int] = field(default_factory=list)
     viewer_count: int = 0
+    channel_id: Any = None
+    livestream_id: Any = None
+    vod_id: Any = None
 
 
 @dataclass
@@ -188,6 +206,8 @@ class KickStreamCandidate:
     title: str = ""
     viewer_count: int = 0
     category_id: int | None = None
+    channel_id: Any = None
+    livestream_id: Any = None
 
 
 def parse_campaigns(payload: Any) -> list[KickCampaign]:
@@ -273,18 +293,22 @@ def parse_progress(payload: Any) -> dict[str, KickProgress]:
 
 
 def parse_channel_status(payload: Any, slug: str) -> KickChannelStatus:
-    livestream = payload.get("livestream") if isinstance(payload, dict) else None
-    if not isinstance(livestream, dict):
+    if not isinstance(payload, dict):
         return KickChannelStatus(slug=slug, is_live=False)
+    livestream = payload.get("livestream") if isinstance(payload.get("livestream"), dict) else None
     category_ids: list[int] = []
-    for category in livestream.get("categories") or []:
-        if isinstance(category, dict) and isinstance(category.get("id"), int):
-            category_ids.append(category["id"])
+    if livestream is not None:
+        for category in livestream.get("categories") or []:
+            if isinstance(category, dict) and isinstance(category.get("id"), int):
+                category_ids.append(category["id"])
     return KickChannelStatus(
         slug=slug,
-        is_live=bool(livestream.get("is_live")),
+        is_live=bool(livestream and livestream.get("is_live")),
         category_ids=category_ids,
-        viewer_count=int(livestream.get("viewer_count") or 0),
+        viewer_count=int((livestream or {}).get("viewer_count") or 0),
+        channel_id=payload.get("id"),
+        livestream_id=(livestream or {}).get("id"),
+        vod_id=(livestream or {}).get("vod_id"),
     )
 
 
@@ -311,6 +335,8 @@ def parse_livestreams(payload: Any) -> list[KickStreamCandidate]:
                 title=str(stream.get("title") or stream.get("session_title") or ""),
                 viewer_count=int(stream.get("viewer_count") or 0),
                 category_id=category.get("id") if isinstance(category.get("id"), int) else None,
+                channel_id=channel.get("id"),
+                livestream_id=stream.get("id"),
             )
         )
     return candidates
@@ -323,7 +349,9 @@ class KickApi:
         self._token_supplier = token_supplier
         self._session: aiohttp.ClientSession | None = None
 
-    def _headers(self, *, authenticated: bool = False) -> dict[str, str]:
+    def _headers(
+        self, *, authenticated: bool = False, extra: dict[str, str] | None = None
+    ) -> dict[str, str]:
         headers = {
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
@@ -335,6 +363,8 @@ class KickApi:
             if token:
                 headers["Cookie"] = f"session_token={token}"
                 headers["Authorization"] = f"Bearer {token}"
+        if extra:
+            headers.update(extra)
         return headers
 
     async def _get_session(self) -> aiohttp.ClientSession:
@@ -349,9 +379,13 @@ class KickApi:
             await self._session.close()
         self._session = None
 
-    async def _get_json(self, url: str, *, authenticated: bool = False) -> Any:
+    async def _get_json(
+        self, url: str, *, authenticated: bool = False, extra_headers: dict[str, str] | None = None
+    ) -> Any:
         session = await self._get_session()
-        async with session.get(url, headers=self._headers(authenticated=authenticated)) as response:
+        async with session.get(
+            url, headers=self._headers(authenticated=authenticated, extra=extra_headers)
+        ) as response:
             if response.status >= 400:
                 raise KickApiError(f"Kick API {url} returned HTTP {response.status}")
             return json.loads(await response.text())
@@ -385,147 +419,196 @@ class KickApi:
             logger.log(CALL, f"Kick livestreams fetch failed: {exc}")
             return []
 
-    async def refresh_session(self) -> None:
-        # Sessions carry no per-token state (auth is sent per request), so
-        # switching tokens needs no session reset.
-        return None
+    async def fetch_watch_interval(self) -> float:
+        """Seconds between watch events, as configured by Kick (default 120)."""
+        try:
+            payload = await self._get_json("https://kick.com/api/internal/settings/global")
+            events = payload.get("events") if isinstance(payload, dict) else None
+            if not isinstance(events, dict) and isinstance(payload, dict):
+                data = payload.get("data")
+                events = data.get("events") if isinstance(data, dict) else None
+            section = events.get("tracking.user.watch.livestream") if isinstance(events, dict) else None
+            seconds = float(section["interval"]) if isinstance(section, dict) else 120.0
+            return min(300.0, max(30.0, seconds))
+        except Exception as exc:
+            logger.log(CALL, f"Kick watch interval fetch failed, using 120s: {exc}")
+            return 120.0
 
-
-def _chrome_executable() -> str | None:
-    for command in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
-        path = shutil.which(command)
-        if path:
-            return path
-    return None
-
-
-def _chrome_major(executable: str | None) -> int | None:
-    if not executable:
-        return None
-    try:
-        proc = subprocess.run(
-            [executable, "--version"], capture_output=True, text=True, timeout=5
+    async def fetch_viewer_token(self) -> str:
+        payload = await self._get_json(
+            VIEWER_TOKEN_URL,
+            authenticated=True,
+            extra_headers={"X-CLIENT-TOKEN": KICK_CLIENT_TOKEN},
         )
-    except Exception:
-        return None
-    match = re.search(r"(\d+)\.", (proc.stdout or "") + (proc.stderr or ""))
-    return int(match.group(1)) if match else None
+        data = payload.get("data") if isinstance(payload, dict) else None
+        token = data.get("token") if isinstance(data, dict) else None
+        if not token:
+            raise KickApiError("Kick returned no viewer token")
+        return str(token)
 
 
-class KickWatchWorker(threading.Thread):
-    """Plays one Kick channel in headless Chrome (muted, low quality).
+class KickViewerWatcher:
+    """Stream-less Kick watching over the viewer WebSocket.
 
-    Kick credits drop watch time to real video playback, so unlike Twitch
-    this cannot be faked with playlist requests; a browser is required.
-    The driver is created and used only inside this thread.
+    Kick's web player sends a `tracking.user.watch.livestream` user event
+    every `interval` seconds of accumulated playback (first one immediately),
+    a `channel_handshake` every 15s while playing, and a `{"type":"ping"}`
+    every 30s. The server credits drops from those events; it cannot tell
+    whether a real video decoder is running, so no browser/video is needed.
     """
 
-    def __init__(self, slug: str, session_token: str):
-        super().__init__(daemon=True, name=f"KickWatch-{slug}")
+    def __init__(
+        self,
+        api: KickApi,
+        slug: str,
+        channel_id: Any,
+        livestream_id: Any,
+        vod_id: Any = None,
+    ):
+        self._api = api
         self.slug = slug
-        self._session_token = session_token
-        self._stop_event = threading.Event()
-        self.ready = threading.Event()
+        self.channel_id = channel_id
+        self.livestream_id = livestream_id
+        self.vod_id = vod_id
         self.error: str | None = None
+        self.connected = False
+        self.events_sent = 0
+        self.last_event = 0.0
+        self._interval = 120.0
+        self._task: asyncio.Task[None] | None = None
+        self._stop = asyncio.Event()
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
 
-    def stop(self) -> None:
-        self._stop_event.set()
+    @property
+    def task(self) -> asyncio.Task[None] | None:
+        return self._task
 
-    def _make_driver(self):  # noqa: ANN202 - driver type comes from the optional dep
-        import undetected_chromedriver as uc
+    def start(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._run(), name=f"kick-watch-{self.slug}")
 
-        opts = uc.ChromeOptions()
-        with suppress(Exception):
-            opts.add_argument("--headless=new")
-        opts.add_argument("--window-size=640,360")
-        opts.add_argument("--no-sandbox")
-        opts.add_argument("--disable-dev-shm-usage")
-        opts.add_argument("--disable-gpu")
-        opts.add_argument("--disable-blink-features=AutomationControlled")
-        opts.add_argument("--log-level=3")
-        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-        opts.add_argument(f"--user-data-dir={PROFILE_DIR}")
-        executable = _chrome_executable()
-        kwargs: dict[str, Any] = {"options": opts}
-        if (major := _chrome_major(executable)) is not None:
-            kwargs["version_main"] = major
-        if executable:
-            kwargs["browser_executable_path"] = executable
-        return uc.Chrome(**kwargs)
+    async def update(self, livestream_id: Any, vod_id: Any = None) -> None:
+        """Track a restarted broadcast (new livestream id) right away."""
+        if livestream_id and str(livestream_id) != str(self.livestream_id):
+            self.livestream_id = livestream_id
+            self.vod_id = vod_id
+            await self._send_watch()
 
-    def _ensure_muted(self, driver: Any) -> None:
-        with suppress(Exception):
-            driver.execute_script(
-                """
-                var v = document.querySelector('video');
-                if (v) {
-                  try { v.muted = true; v.volume = 0; } catch (e) {}
-                  v.style.opacity = '0';
-                  v.style.width = '1px';
-                  v.style.height = '1px';
-                  v.style.position = 'fixed';
-                  v.style.bottom = '0';
-                  v.style.right = '0';
-                  v.style.pointerEvents = 'none';
-                }
-                """
-            )
-
-    def run(self) -> None:
-        try:
-            driver = self._make_driver()
-        except ImportError as exc:
-            self.error = (
-                "Kick watching unavailable: install the optional kick extra "
-                f"and Google Chrome (pip install '.[kick]') ({exc})"
-            )
-            return
-        except Exception as exc:
-            self.error = f"Kick watching unavailable: Chrome failed to start ({exc})"
-            return
-        self.ready.set()
-        try:
-            driver.get("https://kick.com")
-            self._stop_event.wait(1)
-            if self._session_token and not self._stop_event.is_set():
-                with suppress(Exception):
-                    driver.add_cookie(
-                        {
-                            "name": "session_token",
-                            "value": self._session_token,
-                            "domain": ".kick.com",
-                            "path": "/",
-                            "secure": True,
-                        }
-                    )
-                with suppress(Exception):
-                    driver.refresh()
-                    self._stop_event.wait(1)
+    async def stop(self) -> None:
+        self._stop.set()
+        task = self._task
+        if task is not None and not task.done():
             with suppress(Exception):
-                driver.execute_script("sessionStorage.setItem('stream_quality', '160');")
-            if not self._stop_event.is_set():
-                driver.get(f"https://kick.com/{self.slug}")
-            self._stop_event.wait(3)
-            while not self._stop_event.is_set():
-                self._ensure_muted(driver)
-                self._stop_event.wait(5)
-        except Exception as exc:
-            if not self._stop_event.is_set():
-                self.error = f"Kick playback failed: {exc}"
-        finally:
-            with suppress(Exception):
-                driver.quit()
+                await asyncio.wait_for(asyncio.shield(task), timeout=5)
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await asyncio.gather(task, return_exceptions=True)
+        self._task = None
+        self.connected = False
+
+    def _handshake_payload(self) -> dict[str, Any]:
+        return {
+            "type": "channel_handshake",
+            "data": {"message": {"channelId": _num(self.channel_id)}},
+        }
+
+    async def _send(self, payload: dict[str, Any]) -> None:
+        if self._ws is not None:
+            await self._ws.send_json(payload)
+
+    async def _send_watch(self) -> None:
+        if self._ws is None or not self.livestream_id:
+            return
+        message: dict[str, Any] = {
+            "name": "tracking.user.watch.livestream",
+            "channel_id": _num(self.channel_id),
+            "livestream_id": _num(self.livestream_id),
+        }
+        if self.vod_id:
+            message["vod_id"] = self.vod_id
+        await self._send({"type": "user_event", "data": {"message": message}})
+        self.last_event = time.time()
+        self.events_sent += 1
+
+    async def _run(self) -> None:
+        backoff = 5.0
+        while not self._stop.is_set():
+            try:
+                self._interval = await self._api.fetch_watch_interval()
+                token = await self._api.fetch_viewer_token()
+                session = await self._api._get_session()
+                url = URL(VIEWER_WS_URL).with_query(token=token)
+                async with session.ws_connect(
+                    url,
+                    headers={"Origin": "https://kick.com", "User-Agent": USER_AGENT},
+                ) as ws:
+                    self._ws = ws
+                    self.connected = True
+                    self.error = None
+                    backoff = 5.0
+                    await self._send(self._handshake_payload())
+                    await self._send({"type": "ping"})
+                    await self._send_watch()
+                    t_handshake = t_ping = t_watch = time.time()
+                    while not self._stop.is_set():
+                        try:
+                            message = await asyncio.wait_for(ws.receive(), timeout=1.0)
+                        except asyncio.TimeoutError:
+                            message = None
+                        if message is not None and message.type in (
+                            aiohttp.WSMsgType.CLOSED,
+                            aiohttp.WSMsgType.CERROR,
+                            aiohttp.WSMsgType.ERROR,
+                        ):
+                            raise ConnectionError("Kick viewer websocket closed")
+                        now = time.time()
+                        if now - t_handshake >= HANDSHAKE_EVERY:
+                            await self._send(self._handshake_payload())
+                            t_handshake = now
+                        if now - t_ping >= PING_EVERY:
+                            await self._send({"type": "ping"})
+                            t_ping = now
+                        if now - t_watch >= self._interval:
+                            await self._send_watch()
+                            t_watch = now
+                    with suppress(Exception):
+                        await ws.send_json(
+                            {
+                                "type": "channel_disconnect",
+                                "data": {"message": {"channelId": _num(self.channel_id)}},
+                            }
+                        )
+            except asyncio.CancelledError:
+                raise
+            except KickApiError as exc:
+                self.error = str(exc)
+                if "HTTP 401" in str(exc) or "HTTP 403" in str(exc):
+                    logger.log(CALL, f"Kick viewer token rejected: {exc}")
+                    break
+                logger.log(CALL, f"Kick viewer token fetch failed: {exc}")
+            except Exception as exc:
+                self.error = f"{type(exc).__name__}: {exc}"
+                logger.log(CALL, f"Kick viewer websocket dropped ({self.error}), retrying")
+            finally:
+                self.connected = False
+                self._ws = None
+            if self._stop.is_set():
+                break
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), timeout=backoff)
+            backoff = min(backoff * 2, 120.0)
 
 
 class KickMiner:
-    """Coordinates Kick campaigns/progress polling and browser watching."""
+    """Coordinates Kick campaigns/progress polling and stream-less watching."""
 
     def __init__(self, twitch: "Twitch"):
         self._twitch = twitch
         self._api = KickApi(lambda: self._token())
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
-        self._worker: KickWatchWorker | None = None
+        self._watcher: KickViewerWatcher | None = None
         self._status: str = "Disabled"
         self._error: str | None = None
         self._campaigns: list[KickCampaign] = []
@@ -559,12 +642,12 @@ class KickMiner:
         self._wake.set()
 
     async def stop(self) -> None:
+        await self._stop_watcher()
         if self._task is not None and not self._task.done():
             self._task.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await asyncio.gather(self._task, return_exceptions=True)
         self._task = None
-        await self._stop_worker()
         await self._api.close()
         self._clear_current()
         self._publish()
@@ -673,14 +756,11 @@ class KickMiner:
             return True
         return category_id in status.category_ids
 
-    async def _stop_worker(self) -> None:
-        worker = self._worker
-        self._worker = None
-        if worker is None:
-            return
-        worker.stop()
-        with suppress(Exception):
-            await asyncio.wait_for(asyncio.to_thread(worker.join, 10), timeout=12)
+    async def _stop_watcher(self) -> None:
+        watcher = self._watcher
+        self._watcher = None
+        if watcher is not None:
+            await watcher.stop()
 
     # -- main loop ------------------------------------------------------------------
     async def _run(self) -> None:
@@ -720,6 +800,7 @@ class KickMiner:
             return
 
         candidates = await self._candidates(campaign)
+        missing_ids: list[str] = []
         for candidate in candidates:
             if not self._enabled() or not self._token():
                 return
@@ -728,33 +809,68 @@ class KickMiner:
                 continue
             if not self._category_matches(status, campaign.category_id):
                 continue
-            await self._watch(campaign, candidate)
+            channel_id = (status.channel_id if status else None) or candidate.channel_id
+            livestream_id = (
+                (status.livestream_id if status else None) or candidate.livestream_id
+            )
+            if not channel_id or not livestream_id:
+                # Can't watch without both ids; try the next channel instead
+                # of giving up on the whole campaign for this cycle.
+                missing_ids.append(candidate.slug)
+                continue
+            await self._watch(
+                campaign,
+                candidate,
+                channel_id,
+                livestream_id,
+                status.vod_id if status else None,
+            )
             return
 
-        self._set_status(f"No live channels for {campaign.name}")
+        if missing_ids:
+            message = (
+                "Kick: missing channel/livestream ids for "
+                f"{', '.join(missing_ids)}; no channel could be watched"
+            )
+            self._twitch.print(message)
+            self._set_status("Missing stream ids", error=message)
+        else:
+            self._set_status(f"No live channels for {campaign.name}")
         await self._sleep(IDLE_INTERVAL)
 
-    async def _watch(self, campaign: KickCampaign, candidate: KickStreamCandidate) -> None:
-        token = self._token()
-        worker = KickWatchWorker(candidate.slug, token)
-        self._worker = worker
-        worker.start()
-        self._set_status(f"Starting Chrome for {candidate.slug}…")
+    async def _watch(
+        self,
+        campaign: KickCampaign,
+        candidate: KickStreamCandidate,
+        channel_id: Any,
+        livestream_id: Any,
+        vod_id: Any,
+    ) -> None:
+        watcher = KickViewerWatcher(self._api, candidate.slug, channel_id, livestream_id, vod_id)
+        self._watcher = watcher
+        self._set_status(f"Connecting viewer websocket for {candidate.slug}…")
+        watcher.start()
 
-        # Wait for the browser to come up (or report why it cannot).
         waited = 0.0
-        while not worker.ready.is_set() and worker.error is None and worker.is_alive() and waited < 30:
+        while (
+            not watcher.connected
+            and not (watcher.task is not None and watcher.task.done())
+            and waited < 30
+        ):
             await asyncio.sleep(0.25)
             waited += 0.25
-        if worker.error is not None:
-            self._worker = None
-            self._twitch.print(f"Kick: {worker.error}")
-            self._set_status("Kick watching unavailable", error=worker.error)
+        if watcher.error is not None and watcher.task is not None and watcher.task.done():
+            message = f"Kick viewer connection failed ({watcher.error}); check the session token"
+            self._twitch.print(f"Kick: {message}")
+            self._set_status("Kick watching unavailable", error=message)
+            self._watcher = None
             await self._sleep(IDLE_INTERVAL)
             return
-        if not worker.ready.is_set():
-            await self._stop_worker()
-            self._set_status("Kick watching unavailable", error="Chrome did not start in time")
+        if not watcher.connected:
+            await self._stop_watcher()
+            self._set_status(
+                "Kick watching unavailable", error="Viewer websocket did not connect in time"
+            )
             await self._sleep(IDLE_INTERVAL)
             return
 
@@ -762,19 +878,25 @@ class KickMiner:
         self._current_channel = candidate.slug
         self._watching_since = datetime.now(timezone.utc).timestamp()
         self._set_status(f"Watching {candidate.slug} ({campaign.name})")
-        self._twitch.print(f"Kick: watching {candidate.slug} for {campaign.name}")
+        self._twitch.print(f"Kick: watching {candidate.slug} for {campaign.name} (stream-less)")
 
         offline_checks = 0
         try:
             while True:
                 await self._sleep(POLL_INTERVAL)
-                if not self._enabled() or self._token() != token:
+                if not self._enabled() or not self._token():
                     break
-                if worker.error is not None:
-                    self._twitch.print(f"Kick: {worker.error}")
-                    self._set_status("Kick watching unavailable", error=worker.error)
+                if watcher.error is not None and (
+                    watcher.task is not None and watcher.task.done()
+                ):
+                    message = (
+                        f"Kick viewer connection failed ({watcher.error}); "
+                        "check the session token"
+                    )
+                    self._twitch.print(f"Kick: {message}")
+                    self._set_status("Kick watching unavailable", error=message)
                     break
-                if not worker.is_alive():
+                if watcher.task is not None and watcher.task.done():
                     break
 
                 progress = await self._fetch_progress()
@@ -784,9 +906,12 @@ class KickMiner:
                     self._twitch.print(f"Kick: finished campaign {campaign.name}")
                     break
 
-                status = await self._api.channel_status(candidate.slug)
-                if status is not None and (
-                    not status.is_live or not self._category_matches(status, campaign.category_id)
+                updated_status = await self._api.channel_status(candidate.slug)
+                if updated_status is not None and updated_status.livestream_id:
+                    await watcher.update(updated_status.livestream_id, updated_status.vod_id)
+                if updated_status is not None and (
+                    not updated_status.is_live
+                    or not self._category_matches(updated_status, campaign.category_id)
                 ):
                     offline_checks += 1
                     if offline_checks >= OFFLINE_CHECKS_TO_SWITCH:
@@ -795,7 +920,8 @@ class KickMiner:
                 else:
                     offline_checks = 0
         finally:
-            await self._stop_worker()
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(self._stop_watcher())
             if self._current_channel == candidate.slug:
                 self._clear_current()
             self._publish()

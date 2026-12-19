@@ -68,17 +68,16 @@ Only the list of the chosen mode is used; the other one is kept. Settings files 
 
 ## Kick drops
 
-The **Kick** tab mines Kick drops alongside Twitch. Unlike Twitch (where playlist/chunk requests are enough), Kick credits watch time to real video playback, so Kick watching runs a headless Chrome window playing the stream muted at low quality.
+The **Kick** tab mines Kick drops alongside Twitch, stream-less: Kick's web player reports watch time as `tracking.user.watch.livestream` events over its viewer WebSocket (every ~2 minutes of accumulated playback, plus a `channel_handshake` every 15s), and the server credits drops from those events — it cannot tell whether a video decoder is actually running. The miner therefore sends the same handshake/ping/watch events directly, with no browser and no video downloaded.
 
 Setup:
 
-1. Install Google Chrome/Chromium and the optional dependencies: `pip install ".[kick]"`.
-2. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into the Kick tab. The token is stored in `settings.json` (never sent to the browser again) and also used as the Chrome cookie.
-3. Enable “Enable Kick drops miner” in the Kick tab.
+1. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into the Kick tab. The token is stored in `settings.json` and never sent back to the browser UI.
+2. Enable “Enable Kick drops miner” in the Kick tab.
 
-Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. The picked channel is watched in headless Chrome until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Without Chrome or the `kick` extra, Kick monitoring still lists campaigns but watching reports unavailable in the Kick tab and the output log; Twitch mining is unaffected.
+Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. The picked channel is “watched” over the viewer websocket until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Note Kick credits only one stream per account at a time, so don't watch Kick in a browser/app on the same account while mining.
 
-Inspired by the browser-based approach of [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner).
+Inspired by [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner).
 
 ## Login
 
