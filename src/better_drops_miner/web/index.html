@@ -25,9 +25,9 @@
 
   <nav class="tabs" role="tablist" aria-label="Main navigation">
     <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="main" id="tab-main-btn">Main</button>
-    <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tab-inventory-btn">Twitch</button>
-    <button class="tab-btn" role="tab" aria-selected="false" data-tab="kick" id="tab-kick-btn">Kick</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="campaigns" id="tab-campaigns-btn">Campaigns</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-settings-btn">Settings</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="log" id="tab-log-btn">Log</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="help" id="tab-help-btn">Help</button>
   </nav>
 
@@ -55,182 +55,173 @@
         <pre id="fatal-error-text" class="log-output"></pre>
       </section>
 
-      <!-- Platforms overview -->
+      <!-- Now mining: one column per platform -->
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title">Overview</h2>
+          <h2 class="card-title">Now mining</h2>
           <button class="btn btn-small" type="button" data-goto-tab="settings">Manage connections…</button>
         </div>
         <div class="overview-grid">
-          <div class="platform-tile">
+          <div class="platform-tile mining-col" id="mining-twitch">
             <div class="platform-head">
               <span class="platform-name">Twitch</span>
               <span class="pill" id="ov-twitch-pill">—</span>
             </div>
             <div class="platform-status" id="ov-twitch-status">—</div>
             <div class="muted small" id="ov-twitch-detail">—</div>
+            <div class="mining-progress hidden" id="twitch-mining-progress">
+              <div class="mining-title">
+                <span id="progress-game">...</span> · <span id="progress-campaign">...</span>
+              </div>
+              <div class="mining-row">
+                <span class="muted" id="lbl-progress-campaign">Campaign:</span>
+                <span id="progress-campaign-pct">-%</span>
+                <span class="mining-remaining" id="progress-campaign-remaining">—</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="progress-campaign-bar"></div></div>
+              <div class="mining-row">
+                <span class="muted" id="lbl-progress-drop">Drop:</span>
+                <span class="mining-name" id="progress-drop">...</span>
+                <span id="progress-drop-pct">-%</span>
+                <span class="mining-remaining" id="progress-drop-remaining">—</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="progress-drop-bar"></div></div>
+            </div>
           </div>
-          <div class="platform-tile">
+          <div class="platform-tile mining-col" id="mining-kick">
             <div class="platform-head">
               <span class="platform-name">Kick</span>
               <span class="pill" id="ov-kick-pill">—</span>
             </div>
             <div class="platform-status" id="ov-kick-status">—</div>
             <div class="muted small" id="ov-kick-detail">—</div>
+            <div class="mining-progress hidden" id="kick-mining-progress">
+              <div class="mining-title">
+                <span id="kick-progress-game">...</span> · <span id="kick-progress-campaign">...</span>
+              </div>
+              <div class="mining-row">
+                <span class="muted" id="lbl-kick-progress-campaign">Campaign:</span>
+                <span id="kick-progress-campaign-pct">-%</span>
+                <span class="mining-remaining" id="kick-progress-campaign-remaining">—</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="kick-progress-campaign-bar"></div></div>
+              <div class="mining-row">
+                <span class="muted" id="lbl-kick-progress-drop">Drop:</span>
+                <span class="mining-name" id="kick-progress-drop">...</span>
+                <span id="kick-progress-drop-pct">-%</span>
+                <span class="mining-remaining" id="kick-progress-drop-remaining">—</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="kick-progress-drop-bar"></div></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <div class="main-grid">
-        <div class="main-col">
-          <!-- Campaign progress -->
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-progress-name">Campaign Progress</h2>
-            </div>
-            <div id="progress-body">
-              <div class="progress-block">
-                <div class="progress-row">
-                  <span class="muted" id="lbl-progress-game">Game:</span>
-                  <span id="progress-game">...</span>
-                </div>
-                <div class="progress-row">
-                  <span class="muted" id="lbl-progress-campaign">Campaign:</span>
-                  <span id="progress-campaign">...</span>
-                </div>
-                <div class="progress-row">
-                  <span class="muted" id="lbl-progress-campaign-progress">Progress:</span>
-                  <span id="progress-campaign-pct">-%</span>
-                </div>
-                <div class="progress-row">
-                  <span class="muted">&nbsp;</span>
-                  <span id="progress-campaign-remaining">—</span>
-                </div>
-                <div class="progress-track"><div class="progress-fill" id="progress-campaign-bar"></div></div>
-              </div>
-              <hr class="sep">
-              <div class="progress-block">
-                <div class="progress-row">
-                  <span class="muted" id="lbl-progress-drop">Drop:</span>
-                  <span id="progress-drop">...</span>
-                </div>
-                <div class="progress-row">
-                  <span class="muted" id="lbl-progress-drop-progress">Progress:</span>
-                  <span id="progress-drop-pct">-%</span>
-                </div>
-                <div class="progress-row">
-                  <span class="muted">&nbsp;</span>
-                  <span id="progress-drop-remaining">—</span>
-                </div>
-                <div class="progress-track"><div class="progress-fill" id="progress-drop-bar"></div></div>
-              </div>
-            </div>
-          </section>
-
-          <!-- Channels -->
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-channels-name">Channels</h2>
-              <div class="card-actions">
-                <span class="muted" id="channels-count"></span>
-                <button id="switch-channel-btn" class="btn btn-primary" type="button" disabled>Switch</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table" id="channels-table">
-                <thead>
-                  <tr>
-                    <th id="th-channel">Channel</th>
-                    <th id="th-status">Status</th>
-                    <th id="th-game">Game</th>
-                    <th class="center" title="Drops enabled">🎁</th>
-                    <th class="center" title="ACL based">📋</th>
-                    <th id="th-viewers" class="right">Viewers</th>
-                  </tr>
-                </thead>
-                <tbody id="channels-tbody">
-                  <tr><td colspan="6" class="empty-cell">No channels.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+      <!-- Channels -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span id="lbl-channels-name">Channels</span> <span class="platform-tag">Twitch</span></h2>
+          <div class="card-actions">
+            <span class="muted" id="channels-count"></span>
+            <button id="switch-channel-btn" class="btn btn-primary" type="button" disabled>Switch</button>
+          </div>
         </div>
-
-        <div class="main-col side-col">
-          <!-- Websocket status -->
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-websockets-name">Websocket Status</h2>
-            </div>
-            <div id="websockets-list" class="ws-list"></div>
-          </section>
-
-          <!-- Output log -->
-          <section class="card log-card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-output-name">Output</h2>
-              <button id="scroll-log-btn" class="btn btn-small" type="button">Scroll to bottom</button>
-            </div>
-            <pre id="log-output" class="log-output" aria-live="polite"></pre>
-          </section>
+        <div class="table-wrap">
+          <table class="data-table" id="channels-table">
+            <thead>
+              <tr>
+                <th id="th-channel">Channel</th>
+                <th id="th-status">Status</th>
+                <th id="th-game">Game</th>
+                <th class="center" title="Drops enabled">🎁</th>
+                <th class="center" title="ACL based">📋</th>
+                <th id="th-viewers" class="right">Viewers</th>
+              </tr>
+            </thead>
+            <tbody id="channels-tbody">
+              <tr><td colspan="6" class="empty-cell">No channels.</td></tr>
+            </tbody>
+          </table>
         </div>
-      </div>
+      </section>
     </section>
 
-    <!-- INVENTORY TAB -->
-    <section id="tab-inventory" class="tab-panel" role="tabpanel">
-      <div class="card filter-card">
-        <div class="filter-head">
-          <h2 class="card-title" id="lbl-inv-filter-name">Filter</h2>
-          <button id="refresh-inventory-btn" class="btn btn-primary" type="button">Refresh</button>
-        </div>
-        <div class="filter-options">
-          <label class="check"><input type="checkbox" id="filter-not-linked"> <span id="lbl-filter-not-linked">Not linked</span></label>
-          <label class="check"><input type="checkbox" id="filter-upcoming" checked> <span id="lbl-filter-upcoming">Upcoming</span></label>
-          <label class="check"><input type="checkbox" id="filter-expired"> <span id="lbl-filter-expired">Expired</span></label>
-          <label class="check"><input type="checkbox" id="filter-excluded"> <span id="lbl-filter-excluded">Excluded</span></label>
-          <label class="check"><input type="checkbox" id="filter-finished"> <span id="lbl-filter-finished">Finished</span></label>
-        </div>
-      </div>
-      <div id="inventory-list" class="inventory-list">
-        <div class="empty-state">No campaigns loaded yet. Log in to fetch your inventory.</div>
-      </div>
-    </section>
+    <!-- CAMPAIGNS TAB -->
+    <section id="tab-campaigns" class="tab-panel" role="tabpanel">
+      <div class="campaigns-grid">
+        <section class="card game-selection-card">
+          <div class="card-head">
+            <h2 class="card-title">Game selection</h2>
+          </div>
+          <div class="form-grid">
+            <label for="setting-game-selection" class="form-label">Mine</label>
+            <select id="setting-game-selection"></select>
 
-    <!-- KICK TAB -->
-    <section id="tab-kick" class="tab-panel" role="tabpanel">
-      <div class="card">
-        <div class="card-head">
-          <h2 class="card-title">Kick</h2>
-          <span class="pill" id="kick-state-pill">—</span>
-        </div>
-        <div id="kick-status">Disabled</div>
-        <div id="kick-error" class="alert alert-error hidden"></div>
-        <div class="muted small" id="kick-channel-pill">Not watching</div>
-        <div class="list-actions">
-          <button id="kick-refresh-btn" class="btn btn-primary" type="button">Refresh campaigns</button>
-          <button class="btn btn-small" type="button" data-goto-tab="settings">Kick connection in Settings</button>
-        </div>
-      </div>
+            <label for="setting-campaign-order" class="form-label">Order</label>
+            <select id="setting-campaign-order"></select>
+          </div>
+          <p class="muted small" id="game-selection-hint"></p>
 
-      <div class="card filter-card">
-        <div class="filter-head">
-          <h2 class="card-title" id="lbl-kick-filter-name">Filter</h2>
-        </div>
-        <div class="filter-options">
-          <label class="check"><input type="checkbox" id="kick-filter-upcoming" checked> <span>Upcoming</span></label>
-          <label class="check"><input type="checkbox" id="kick-filter-expired"> <span>Expired</span></label>
-          <label class="check"><input type="checkbox" id="kick-filter-excluded"> <span>Excluded</span></label>
-          <label class="check"><input type="checkbox" id="kick-filter-finished"> <span>Finished</span></label>
-        </div>
-      </div>
+          <h3 class="card-subtitle" id="game-list-title">Selected games</h3>
+          <form id="game-add-form" class="list-add-row" autocomplete="off">
+            <input id="game-input" list="game-names" type="text" placeholder="Game name" aria-label="Game name">
+            <button class="btn btn-primary" type="submit" title="Add">➕</button>
+          </form>
+          <ul id="game-list" class="game-list" tabindex="0"></ul>
+          <div class="list-actions">
+            <button class="btn btn-small reorder-only" type="button" data-game-action="top" title="Move to top">⤒</button>
+            <button class="btn btn-small reorder-only" type="button" data-game-action="up" title="Move up">↑</button>
+            <button class="btn btn-small reorder-only" type="button" data-game-action="down" title="Move down">↓</button>
+            <button class="btn btn-small reorder-only" type="button" data-game-action="bottom" title="Move to bottom">⤓</button>
+            <button class="btn btn-small btn-danger-outline" type="button" data-game-action="delete" title="Remove">❌</button>
+          </div>
+          <datalist id="game-names"></datalist>
+        </section>
 
-      <div class="card">
-        <div class="card-head">
-          <h2 class="card-title">Kick campaigns</h2>
-        </div>
-        <div id="kick-campaigns-list" class="inventory-list">
-          <div class="empty-state">No Kick campaigns loaded yet.</div>
+        <div class="campaigns-main">
+          <div class="card filter-card">
+            <div class="subtabs" role="tablist" aria-label="Platform">
+              <button class="subtab-btn is-active" role="tab" aria-selected="true" type="button" data-platform="twitch">Twitch <span class="subtab-count" id="twitch-campaign-count"></span></button>
+              <button class="subtab-btn" role="tab" aria-selected="false" type="button" data-platform="kick">Kick <span class="subtab-count" id="kick-campaign-count"></span></button>
+              <button id="refresh-campaigns-btn" class="btn btn-small subtab-action" type="button">Refresh</button>
+            </div>
+            <div class="filter-options">
+              <span class="muted" id="lbl-filter-name">Show:</span>
+              <label class="check"><input type="checkbox" id="filter-not-linked"> <span id="lbl-filter-not-linked">Not linked</span></label>
+              <label class="check"><input type="checkbox" id="filter-upcoming" checked> <span id="lbl-filter-upcoming">Upcoming</span></label>
+              <label class="check"><input type="checkbox" id="filter-expired"> <span id="lbl-filter-expired">Expired</span></label>
+              <label class="check"><input type="checkbox" id="filter-excluded"> <span id="lbl-filter-excluded">Excluded</span></label>
+              <label class="check"><input type="checkbox" id="filter-finished"> <span id="lbl-filter-finished">Finished</span></label>
+            </div>
+          </div>
+
+          <div id="platform-twitch" class="platform-panel is-active" role="tabpanel">
+            <div class="card platform-card">
+              <div class="card-head">
+                <div id="twitch-status">—</div>
+                <span class="pill" id="twitch-state-pill">—</span>
+              </div>
+              <div id="twitch-error" class="alert alert-error hidden"></div>
+              <div class="muted small" id="twitch-channel-line">Not watching</div>
+            </div>
+            <div id="inventory-list" class="inventory-list">
+              <div class="empty-state">No Twitch campaigns loaded yet.</div>
+            </div>
+          </div>
+
+          <div id="platform-kick" class="platform-panel" role="tabpanel">
+            <div class="card platform-card">
+              <div class="card-head">
+                <div id="kick-status">Disabled</div>
+                <span class="pill" id="kick-state-pill">—</span>
+              </div>
+              <div id="kick-error" class="alert alert-error hidden"></div>
+              <div class="muted small" id="kick-channel-line">Not watching</div>
+            </div>
+            <div id="kick-campaigns-list" class="inventory-list">
+              <div class="empty-state">No Kick campaigns loaded yet.</div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -241,11 +232,7 @@
         <div class="settings-col">
           <section class="card">
             <div class="card-head">
-              <h2 class="card-title">Connections</h2>
-            </div>
-
-            <div class="card-head">
-              <h3 class="card-title" id="lbl-login-name">Twitch login</h3>
+              <h2 class="card-title">Twitch connection</h2>
               <span class="pill" id="login-phase-pill">—</span>
             </div>
             <div class="form-grid">
@@ -293,12 +280,31 @@
             <div class="login-actions">
               <button id="invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate token (log out)</button>
             </div>
+          </section>
 
-            <hr class="sep">
-
+          <section class="card advanced-card">
             <div class="card-head">
-              <h3 class="card-title">Kick login</h3>
-              <span class="pill" id="kick-token-state">No token</span>
+              <h2 class="card-title">Twitch <span id="lbl-settings-advanced">Advanced</span></h2>
+            </div>
+            <div class="warning-text">
+              <strong id="lbl-advanced-warning">Warning!</strong>
+              <span id="lbl-advanced-warning-text">Badges and emotes: campaigns with badge or emote rewards are treated as eligible even when your account is not linked, and only partially supported — mixed campaigns can waste time on drops that cannot be earned. Available drops check: makes an extra Twitch request per channel; if it returns nothing, the channel is marked as having no drops and may never be watched.</span>
+            </div>
+            <div class="form-grid">
+              <label for="setting-enable-badges-emotes" class="form-label" id="lbl-setting-badges">Enable partial support for badges and emotes</label>
+              <label class="switch"><input type="checkbox" id="setting-enable-badges-emotes"><span class="slider"></span></label>
+
+              <label for="setting-available-drops-check" class="form-label" id="lbl-setting-available-drops">Enable extra available drops check</label>
+              <label class="switch"><input type="checkbox" id="setting-available-drops-check"><span class="slider"></span></label>
+            </div>
+          </section>
+        </div>
+
+        <div class="settings-col">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title">Kick connection</h2>
+              <span class="pill" id="kick-token-state">Logged out</span>
             </div>
             <div class="form-grid">
               <label for="setting-kick-enabled" class="form-label">Enable Kick drops miner</label>
@@ -308,7 +314,7 @@
               Paste your Kick <code>session_token</code> cookie value (log in at kick.com, then
               copy it from DevTools → Application → Cookies). Watching is
               stream-less: the miner reports watch events over Kick's viewer WebSocket, so no
-              video is downloaded. Leave empty and save to clear it.
+              video is downloaded.
             </p>
             <form id="kick-token-form" class="login-form" autocomplete="off">
               <label for="kick-token-input">Kick session token</label>
@@ -317,6 +323,9 @@
             </form>
             <div class="list-actions">
               <button id="kick-import-browser-btn" class="btn btn-small" type="button">Import from browser</button>
+            </div>
+            <div class="login-actions">
+              <button id="kick-clear-btn" class="btn btn-danger-outline" type="button" disabled>Clear token (log out)</button>
             </div>
           </section>
 
@@ -328,79 +337,44 @@
               <label for="setting-language" class="form-label">Language 🌐</label>
               <select id="setting-language"></select>
 
-              <label for="setting-game-selection" class="form-label">Mine</label>
-              <select id="setting-game-selection"></select>
-
-              <label for="setting-campaign-order" class="form-label">Order</label>
-              <select id="setting-campaign-order"></select>
-
               <label for="setting-dark-mode" class="form-label" id="lbl-setting-dark-mode">Dark mode</label>
               <label class="switch"><input type="checkbox" id="setting-dark-mode"><span class="slider"></span></label>
+
+              <label for="setting-claim-notifications" class="form-label" title="Show a pop-up in this page when a Twitch or Kick drop is claimed">Drop claim notifications:</label>
+              <label class="switch"><input type="checkbox" id="setting-claim-notifications"><span class="slider"></span></label>
 
               <label for="setting-proxy" class="form-label" id="lbl-setting-proxy">Proxy</label>
               <div class="proxy-row">
                 <input id="setting-proxy" type="text" placeholder="http://username:password@address:port" spellcheck="false">
                 <button id="save-proxy-btn" class="btn btn-small" type="button">Apply</button>
               </div>
-
-              <label for="setting-claim-notifications" class="form-label" title="Show a pop-up in this page when a drop is claimed">Drop claim notifications:</label>
-              <label class="switch"><input type="checkbox" id="setting-claim-notifications"><span class="slider"></span></label>
             </div>
           </section>
-
-          <section class="card advanced-card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-settings-advanced">Advanced</h2>
-            </div>
-            <div class="warning-text">
-              <strong id="lbl-advanced-warning">Warning!</strong>
-              <span id="lbl-advanced-warning-text">Badges and emotes: campaigns with badge or emote rewards are treated as eligible even when your account is not linked, and only partially supported — mixed campaigns can waste time on drops that cannot be earned. Available drops check: makes an extra Twitch request per channel; if it returns nothing, the channel is marked as having no drops and may never be watched.</span>
-            </div>
-            <p class="muted small">These options apply to Twitch only; Kick is unaffected.</p>
-            <div class="form-grid">
-              <label for="setting-enable-badges-emotes" class="form-label" id="lbl-setting-badges">Enable partial support for badges and emotes</label>
-              <label class="switch"><input type="checkbox" id="setting-enable-badges-emotes"><span class="slider"></span></label>
-
-              <label for="setting-available-drops-check" class="form-label" id="lbl-setting-available-drops">Enable extra available drops check</label>
-              <label class="switch"><input type="checkbox" id="setting-available-drops-check"><span class="slider"></span></label>
-            </div>
-          </section>
-
         </div>
+      </div>
+    </section>
 
-        <div class="settings-col">
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-settings-priority">Priority</h2>
-            </div>
-            <form id="priority-add-form" class="list-add-row" autocomplete="off">
-              <input id="priority-input" list="game-names" type="text" placeholder="Game name" aria-label="Game name">
-              <button class="btn btn-primary" type="submit">➕</button>
-            </form>
-            <ul id="priority-list" class="game-list" tabindex="0"></ul>
-            <div class="list-actions">
-              <button class="btn btn-small" type="button" data-priority-action="top" title="Move to top">⤒</button>
-              <button class="btn btn-small" type="button" data-priority-action="up" title="Move up">↑</button>
-              <button class="btn btn-small" type="button" data-priority-action="down" title="Move down">↓</button>
-              <button class="btn btn-small" type="button" data-priority-action="bottom" title="Move to bottom">⤓</button>
-              <button class="btn btn-small btn-danger-outline" type="button" data-priority-action="delete" title="Remove">❌</button>
-            </div>
-          </section>
+    <!-- LOG TAB -->
+    <section id="tab-log" class="tab-panel" role="tabpanel">
+      <div class="log-grid">
+        <section class="card log-card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-output-name">Output</h2>
+            <button id="scroll-log-btn" class="btn btn-small" type="button">Scroll to bottom</button>
+          </div>
+          <pre id="log-output" class="log-output" aria-live="polite"></pre>
+        </section>
 
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title" id="lbl-settings-exclude">Exclude</h2>
-            </div>
-            <form id="exclude-add-form" class="list-add-row" autocomplete="off">
-              <input id="exclude-input" list="game-names" type="text" placeholder="Game name" aria-label="Game name">
-              <button class="btn btn-primary" type="submit">➕</button>
-            </form>
-            <ul id="exclude-list" class="game-list" tabindex="0"></ul>
-            <div class="list-actions">
-              <button class="btn btn-small btn-danger-outline" type="button" id="exclude-delete-btn" title="Remove">❌</button>
-            </div>
-            <datalist id="game-names"></datalist>
-          </section>
+        <div class="log-side">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" id="lbl-websockets-name">Websocket Status</h2>
+          </div>
+          <h3 class="card-subtitle">Twitch <span class="muted small">(channel and drop events)</span></h3>
+          <div id="websockets-list" class="ws-list"></div>
+          <h3 class="card-subtitle card-subtitle-spaced">Kick <span class="muted small">(viewer websocket)</span></h3>
+          <div id="kick-websocket" class="ws-list"></div>
+        </section>
         </div>
       </div>
     </section>
@@ -412,9 +386,16 @@
           <div class="card-head">
             <h2 class="card-title" id="lbl-help-links">Useful Links</h2>
           </div>
+          <h3 class="card-subtitle">Twitch</h3>
           <div class="help-links">
             <a href="https://www.twitch.tv/drops/inventory" target="_blank" rel="noopener noreferrer" id="lbl-help-link-inventory">See Twitch inventory</a>
             <a href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener noreferrer" id="lbl-help-link-campaigns">See all campaigns and manage account links</a>
+            <a href="https://www.twitch.tv/settings/connections" target="_blank" rel="noopener noreferrer">Twitch account connections</a>
+          </div>
+          <h3 class="card-subtitle card-subtitle-spaced">Kick</h3>
+          <div class="help-links">
+            <a href="https://kick.com/drops/inventory" target="_blank" rel="noopener noreferrer">See Kick inventory (progress, claimed rewards)</a>
+            <a href="https://kick.com/drops/campaigns" target="_blank" rel="noopener noreferrer">See all Kick campaigns and connect game accounts</a>
           </div>
         </section>
 
@@ -422,7 +403,8 @@
           <div class="card-head">
             <h2 class="card-title" id="lbl-help-how">How It Works</h2>
           </div>
-          <p class="help-text" id="help-how-text"></p>
+          <p class="help-text"><strong>Twitch:</strong> <span id="help-how-text"></span></p>
+          <p class="help-text"><strong>Kick:</strong> the miner sends the same watch events Kick's web player sends over its viewer websocket (a handshake every 15 seconds and a watch event every ~2 minutes), so no video is downloaded. Kick credits one stream per account at a time: don't watch Kick on the same account while mining.</p>
         </section>
 
         <section class="card">
@@ -438,7 +420,7 @@
           </div>
           <p class="help-text"><strong>Twitch:</strong> <span id="lbl-help-invalidate-text">Invalidate the authentication token (log out):</span></p>
           <button id="help-invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate Twitch token</button>
-          <p class="help-text"><strong>Kick:</strong> clear the saved session token (the miner will stop watching Kick until a new one is saved in Settings → Connections):</p>
+          <p class="help-text"><strong>Kick:</strong> clear the saved session token (the miner will stop watching Kick until a new one is saved in Settings):</p>
           <button id="help-kick-clear-btn" class="btn btn-danger-outline" type="button" disabled>Clear Kick token</button>
         </section>
       </div>

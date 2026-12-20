@@ -1300,6 +1300,7 @@ class HeadlessGUI:
                 "current_campaign_id": None,
                 "current_channel": None,
                 "watching_since": None,
+                "watcher": None,
                 "campaigns": [],
             }
         raise KeyError(kind)

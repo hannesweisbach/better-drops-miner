@@ -49,31 +49,35 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 ## Web interface
 
-- **Main**: overview of both miners — Twitch status/progress/channels and a Kick status summary — plus websocket status and the live output log.
-- **Twitch**: campaign list with progress, rewards, allowed channels, filters, and account link status.
-- **Kick**: Kick status and campaigns with progress and filters.
-- **Settings**: Connections (Twitch login and Kick session token, with an enable toggle per platform), language, game selection (see below), proxy, dark mode, drop claim notifications, the Priority and Exclude lists, and Twitch-only advanced options (badge/emote support, extra available-drops check). Request timeouts adjust automatically based on observed request timings and failures.
-- **Help**: useful links and token invalidation.
+- **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and the Twitch channels.
+- **Campaigns**: the game selection (see below) next to the Twitch and Kick campaign lists, with progress, rewards, allowed channels and account link status. The filters are shared by both lists, and each campaign has a button to select or exclude its game.
+- **Settings**: the Twitch and Kick connections (login / session token, with an enable toggle per platform), general options (language, dark mode, drop claim notifications, proxy) and the Twitch-only advanced options (badge/emote support, extra available-drops check). Request timeouts adjust automatically based on observed request timings and failures.
+- **Log**: the live output and the websocket status (Twitch's event websockets, Kick's viewer websocket).
+- **Help**: links to the Twitch and Kick drop pages, how mining works on each platform, and token invalidation.
+
+Tabs can be opened directly, e.g. <http://127.0.0.1:8080/#log>.
 
 Settings take effect immediately. Changes to the game selection or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
 
 ### Game selection
 
-Game names match case-insensitively.
+One game list, and one set of rules for both Twitch and Kick (game names match case-insensitively):
 
-- **Only selected games** (default): only the games on the Priority list are mined. Order them **As listed** (top of the list first), **Ending soonest**, or **Low availability** (the least spare time relative to the remaining watch time first).
-- **All games except excluded**: every game is mined except the ones on the Exclude list, ordered by **Ending soonest** or **Low availability**.
+- **Only selected games** (default): only the games in the list are mined. Order them **As listed** (top of the list first), **Ending soonest**, or **Low availability** (the least spare time relative to the remaining watch time first).
+- **All games except excluded**: every game is mined except the ones in the list, ordered by **Ending soonest** or **Low availability**.
 
-Only the list of the chosen mode is used; the other one is kept. Settings files from older versions are converted on load (`priority_mode`: *Priority list only* → Only selected games / As listed; *Ending soonest* and *Low availability* → All games except excluded with that order).
+Both lists are kept: switching the mode shows the other list instead of clearing one. Settings files from older versions are converted on load (`priority_mode`: *Priority list only* → Only selected games / As listed; *Ending soonest* and *Low availability* → All games except excluded with that order).
+
+**Drop claim notifications** show a pop-up in the open web UI when a Twitch or Kick drop is claimed.
 
 ## Kick drops
 
-The **Kick** tab mines Kick drops alongside Twitch, stream-less: Kick's web player reports watch time as `tracking.user.watch.livestream` events over its viewer WebSocket (every ~2 minutes of accumulated playback, plus a `channel_handshake` every 15s), and the server credits drops from those events — it cannot tell whether a video decoder is actually running. The miner therefore sends the same handshake/ping/watch events directly, with no browser and no video downloaded.
+The miner mines Kick drops alongside Twitch, stream-less: Kick's web player reports watch time as `tracking.user.watch.livestream` events over its viewer WebSocket (every ~2 minutes of accumulated playback, plus a `channel_handshake` every 15s), and the server credits drops from those events — it cannot tell whether a video decoder is actually running. The miner therefore sends the same handshake/ping/watch events directly, with no browser and no video downloaded.
 
 Setup:
 
-1. Log in at [kick.com](https://kick.com) in Firefox/Chrome/Chromium/Edge/Brave, then press **Import from browser** in **Settings → Connections**. Alternatively, copy the `session_token` cookie value yourself (DevTools → Application → Cookies) and paste it into the token field. The token is stored in `settings.json` and never sent back to the browser UI.
-2. Enable “Enable Kick drops miner” in the same Connections card.
+1. Log in at [kick.com](https://kick.com) in Firefox/Chrome/Chromium/Edge/Brave, then press **Import from browser** in the **Kick connection** card in **Settings**. Alternatively, copy the `session_token` cookie value yourself (DevTools → Application → Cookies) and paste it into the token field. The token is stored in `settings.json` and never sent back to the browser UI.
+2. Enable “Enable Kick drops miner” in the same card.
 
 Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. If Twitch is already targeting the same game or reward, Kick skips that campaign (and stops a watch that becomes duplicated). The picked channel is “watched” over the viewer websocket until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Note Kick credits only one stream per account at a time, so don't watch Kick in a browser/app on the same account while mining.
 
@@ -83,7 +87,7 @@ Inspired by [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDrops
 
 The original Android app OAuth device flow is no longer accepted by Twitch, so the web UI uses the implicit authorization flow:
 
-1. On startup, the **Settings → Connections** card shows an **Open Twitch authorization page** link.
+1. On startup, the **Twitch connection** card in **Settings** shows an **Open Twitch authorization page** link.
 2. Authorize the application in your browser. Twitch redirects to `https://www.twitch.tv/` with an access token in the URL fragment (`#access_token=...`).
 3. Copy the complete redirected address from the browser's address bar and paste it into **Redirect URL**, then press **Complete login**.
 4. The miner validates the token and stores the session in `cookies.jar` inside the data directory.

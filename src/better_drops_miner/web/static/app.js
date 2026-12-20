@@ -22,19 +22,14 @@
       excluded: false,
       finished: false,
     },
-    kickFilters: {
-      upcoming: true,
-      expired: false,
-      excluded: false,
-      finished: false,
-    },
-    prioritySelected: null,
-    excludeSelected: null,
+    platformTab: "twitch",
+    gameSelected: null,
     eventSource: null,
     shuttingDown: false,
     sseOpenedOnce: false,
     lastFatalError: null,
     lastLogId: 0,
+    miningCampaignId: null,
     tabsInitialized: false,
   };
 
@@ -172,17 +167,14 @@
       if (userIdLabel) setText("lbl-login-userid", userIdLabel);
     }
     setText("tab-main-btn", label("gui", "tabs", "main"));
-    // Tab buttons for the platforms are proper nouns ("Twitch", "Kick").
     setText("tab-settings-btn", label("gui", "tabs", "settings"));
     setText("tab-help-btn", label("gui", "tabs", "help"));
 
     setText("lbl-status-name", label("gui", "status", "name"));
-    setText("lbl-progress-name", label("gui", "progress", "name"));
-    setText("lbl-progress-game", label("gui", "progress", "game"));
-    setText("lbl-progress-campaign", label("gui", "progress", "campaign"));
-    setText("lbl-progress-campaign-progress", label("gui", "progress", "campaign_progress"));
-    setText("lbl-progress-drop", label("gui", "progress", "drop"));
-    setText("lbl-progress-drop-progress", label("gui", "progress", "drop_progress"));
+    for (const prefix of ["lbl-progress", "lbl-kick-progress"]) {
+      setText(`${prefix}-campaign`, label("gui", "progress", "campaign"));
+      setText(`${prefix}-drop`, label("gui", "progress", "drop"));
+    }
     setText("lbl-channels-name", label("gui", "channels", "name"));
     setText("switch-channel-btn", label("gui", "channels", "switch"));
     setText("th-channel", label("gui", "channels", "headings", "channel"));
@@ -191,19 +183,17 @@
     setText("th-viewers", label("gui", "channels", "headings", "viewers"));
     setText("lbl-output-name", label("gui", "output"));
     setText("lbl-websockets-name", label("gui", "websocket", "name"));
-    // The Twitch login heading mirrors "Kick login" and stays untranslated.
     setText("lbl-login-username", label("gui", "login", "username"));
     setText("lbl-login-password", label("gui", "login", "password"));
     setText("lbl-login-token", label("gui", "login", "twofa_code"));
     setText("login-submit-btn", label("gui", "login", "button"));
 
-    setText("lbl-inv-filter-name", label("gui", "inventory", "filter", "name"));
     setText("lbl-filter-not-linked", label("gui", "inventory", "filter", "not_linked"));
     setText("lbl-filter-upcoming", label("gui", "inventory", "filter", "upcoming"));
     setText("lbl-filter-expired", label("gui", "inventory", "filter", "expired"));
     setText("lbl-filter-excluded", label("gui", "inventory", "filter", "excluded"));
     setText("lbl-filter-finished", label("gui", "inventory", "filter", "finished"));
-    setText("refresh-inventory-btn", label("gui", "inventory", "filter", "refresh"));
+    setText("refresh-campaigns-btn", label("gui", "inventory", "filter", "refresh"));
 
     setText("lbl-settings-general", label("gui", "settings", "general", "name"));
     setText("lbl-setting-dark-mode", label("gui", "settings", "general", "dark_mode"));
@@ -219,10 +209,7 @@
       "lbl-setting-available-drops",
       label("gui", "settings", "advanced", "available_drops_check")
     );
-    setText("lbl-settings-priority", label("gui", "settings", "priority"));
-    setText("lbl-settings-exclude", label("gui", "settings", "exclude"));
-    setPlaceholder("priority-input", label("gui", "settings", "game_name"));
-    setPlaceholder("exclude-input", label("gui", "settings", "game_name"));
+    setPlaceholder("game-input", label("gui", "settings", "game_name"));
 
     setText("lbl-help-links", label("gui", "help", "links", "name"));
     setText("lbl-help-link-inventory", label("gui", "help", "links", "inventory"));
@@ -245,6 +232,7 @@
 
   function renderStatus() {
     $("status-text").textContent = state.status || "—";
+    renderPlatforms();
   }
 
   function renderProcess() {
@@ -284,36 +272,43 @@
         fatalBox.classList.add("hidden");
       }
     }
-    renderOverview();
+    renderPlatforms();
   }
 
   function renderProgress() {
     const p = state.progress;
+    // The progress snapshot ticks every second; only rebuild the inventory
+    // when the mined campaign (highlighted there) actually changes.
+    const miningId = p && p.active ? p.campaign_id : null;
+    if (miningId !== state.miningCampaignId) {
+      state.miningCampaignId = miningId;
+      renderInventory();
+    }
     if (!p || !p.active) {
-      $("progress-game").textContent = p?.campaign?.game || "...";
-      $("progress-campaign").textContent = p?.campaign?.name || "...";
+      setNamed("progress-game", p?.campaign?.game || "...");
+      setNamed("progress-campaign", p?.campaign?.name || "...");
       $("progress-campaign-pct").textContent = p?.campaign?.percentage || "-%";
       $("progress-campaign-remaining").textContent =
         p?.campaign?.remaining_text || "—";
       $("progress-campaign-bar").style.width = "0%";
-      $("progress-drop").textContent = p?.drop?.rewards || "...";
+      setNamed("progress-drop", p?.drop?.rewards || "...");
       $("progress-drop-pct").textContent = p?.drop?.percentage || "-%";
       $("progress-drop-remaining").textContent = p?.drop?.remaining_text || "—";
       $("progress-drop-bar").style.width = "0%";
-      renderOverview();
+      renderPlatforms();
       return;
     }
-    $("progress-game").textContent = p.campaign.game;
-    $("progress-campaign").textContent = p.campaign.name;
+    setNamed("progress-game", p.campaign.game);
+    setNamed("progress-campaign", p.campaign.name);
     $("progress-campaign-pct").textContent =
       p.campaign.percentage_full || p.campaign.percentage;
     $("progress-campaign-remaining").textContent = p.campaign.remaining_text;
     $("progress-campaign-bar").style.width = `${clamp(p.campaign.progress * 100, 0, 100)}%`;
-    $("progress-drop").textContent = p.drop.rewards;
-    $("progress-drop-pct").textContent = p.drop.percentage;
+    setNamed("progress-drop", p.drop.rewards);
+    $("progress-drop-pct").textContent = String(p.drop.percentage).trim();
     $("progress-drop-remaining").textContent = p.drop.remaining_text;
     $("progress-drop-bar").style.width = `${clamp(p.drop.progress * 100, 0, 100)}%`;
-    renderOverview();
+    renderPlatforms();
   }
 
   function renderLogin() {
@@ -322,7 +317,16 @@
     $("login-status").textContent = login.status || "—";
     $("login-userid").textContent =
       login.user_id === null || login.user_id === undefined ? "—" : String(login.user_id);
-    $("login-phase-pill").textContent = String(login.phase || "—").replaceAll("_", " ");
+    const phaseText = {
+      logged_in: "Logged in",
+      logged_out: "Logged out",
+      checking: "Checking…",
+      redirect_url: "Login required",
+      credentials: "Login required",
+      device_code: "Login required",
+    };
+    $("login-phase-pill").textContent =
+      phaseText[login.phase] || String(login.phase || "—").replaceAll("_", " ");
 
     const errorBox = $("login-error");
     if (login.error) {
@@ -370,6 +374,8 @@
     const invalidateEnabled = Boolean(login.invalidate_enabled);
     $("invalidate-btn").disabled = !invalidateEnabled;
     $("help-invalidate-btn").disabled = !invalidateEnabled;
+    renderPlatforms();
+    renderInventory();
   }
 
   function renderWebsockets() {
@@ -399,6 +405,51 @@
         )
       );
     }
+  }
+
+  function renderKickWebsocket() {
+    const container = $("kick-websocket");
+    if (!container) return;
+    const kick = state.kick || {};
+    const watcher = kick.watcher;
+    let name = "Viewer websocket";
+    let status = "Not connected (not watching)";
+    let pill = null;
+    let connected = false;
+    let title = "";
+    if (!kick.enabled) {
+      status = "Kick is disabled";
+    } else if (!kick.has_token) {
+      status = "No session token";
+    } else if (watcher) {
+      name = `Viewer websocket · ${watcher.slug}`;
+      connected = Boolean(watcher.connected);
+      status = connected
+        ? label("gui", "websocket", "connected") || "Connected"
+        : watcher.error
+          ? `Reconnecting (${watcher.error})`
+          : label("gui", "websocket", "connecting") || "Connecting";
+      pill = `${watcher.events_sent} watch events`;
+      title = [
+        watcher.last_event ? `Last watch event: ${formatTs(watcher.last_event)}` : "",
+        watcher.interval ? `Interval: ${Math.round(watcher.interval)} s` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    container.replaceChildren(
+      h(
+        "div",
+        { class: "ws-item", title: title || null },
+        h(
+          "div",
+          {},
+          h("div", { class: "ws-name", text: name }),
+          h("div", { class: `ws-status${connected ? " is-connected" : ""}`, text: status })
+        ),
+        pill ? h("span", { class: "pill", text: pill }) : null
+      )
+    );
   }
 
   function renderChannels() {
@@ -472,6 +523,7 @@
       }
     }
     $("switch-channel-btn").disabled = data.selected === null || data.selected === undefined;
+    renderPlatforms();
   }
 
   async function selectChannel(channelId) {
@@ -487,13 +539,15 @@
     }
   }
 
+  // ------------------------------------------------- platform helpers
+  // Twitch and Kick share one vocabulary for state, one campaign card layout,
+  // one set of filters and one game selection, so both lists read the same way.
   function foldName(name) {
     return String(name || "").trim().toLowerCase();
   }
 
-  // Mirrors selection.GameRules: in "selected" mode only the games on the
-  // Priority list are mined; in "all_except_excluded" mode every game but
-  // the ones on the Exclude list.
+  // Mirrors selection.GameRules: in "selected" mode only listed games are
+  // mined; in "all_except_excluded" mode every game but the excluded ones.
   function gameRules() {
     const settings = state.settings || {};
     const whitelist = settings.game_selection !== "all_except_excluded";
@@ -501,309 +555,505 @@
     const excluded = new Set((settings.exclude || []).map(foldName));
     return {
       whitelist,
+      key: whitelist ? "priority" : "exclude",
+      list: whitelist ? [...(settings.priority || [])] : [...(settings.exclude || [])],
       allows(name) {
         const game = foldName(name);
         return whitelist ? selected.has(game) : !excluded.has(game);
       },
+      listed(name) {
+        return (whitelist ? selected : excluded).has(foldName(name));
+      },
     };
   }
 
-  function renderInventory() {
-    const container = $("inventory-list");
-    container.replaceChildren();
-    if (!state.settings) return;
+  function sortedGameList(rules) {
+    // The selection list is ordered (it is the "As listed" order); the
+    // exclude list is a set and shown alphabetically.
+    return rules.whitelist ? rules.list : rules.list.sort((a, b) => a.localeCompare(b));
+  }
 
-    const filters = state.filters;
+  async function toggleGame(name) {
     const rules = gameRules();
+    const list = rules.list;
+    const index = list.findIndex((item) => foldName(item) === foldName(name));
+    if (index >= 0) list.splice(index, 1);
+    else list.push(name);
+    await updateSettings({ [rules.key]: list });
+  }
 
-    const visible = (state.inventory || []).filter((campaign) => {
-      const gameName = campaign.game && campaign.game.name;
-      if (!(campaign.required_minutes > 0)) return false;
-      if (!(filters.not_linked || campaign.eligible)) return false;
-      if (
-        !(
-          campaign.active ||
-          (filters.upcoming && campaign.upcoming) ||
-          (filters.expired && campaign.expired)
-        )
-      ) {
-        return false;
-      }
-      if (!(filters.excluded || rules.allows(gameName))) return false;
-      if (!(filters.finished || !campaign.finished)) return false;
-      return true;
+  function percentText(fraction) {
+    return `${(clamp(fraction, 0, 1) * 100).toFixed(1)}%`;
+  }
+
+  function approxRemainingText(minutes) {
+    const total = Math.max(0, Math.ceil(minutes || 0));
+    const hours = Math.floor(total / 60);
+    const mins = String(total % 60).padStart(2, "0");
+    return formatTemplate(label("gui", "progress", "remaining") || "{time} remaining", {
+      time: `~${hours}:${mins}`,
     });
+  }
 
-    if (!visible.length) {
-      const text =
-        (state.inventory || []).length === 0
-          ? "No campaigns loaded yet. Log in to fetch your inventory."
-          : "No campaigns match the current filters.";
-      container.append(h("div", { class: "empty-state", text }));
-      return;
+  function truncatedNames(names) {
+    // Same rule as the Twitch inventory snapshot: up to 5 names, else 4 + "and N more".
+    if (names.length <= 5) return names;
+    return [
+      ...names.slice(0, 4),
+      formatTemplate(label("gui", "inventory", "and_more") || "and {amount} more...", {
+        amount: names.length - 4,
+      }),
+    ];
+  }
+
+  function campaignTimeText(campaign) {
+    return campaign.upcoming
+      ? formatTemplate(label("gui", "inventory", "starts") || "Starts: {time}", {
+          time: formatTs(campaign.starts_at),
+        })
+      : formatTemplate(label("gui", "inventory", "ends") || "Ends: {time}", {
+          time: formatTs(campaign.ends_at),
+        });
+  }
+
+  function campaignStatus(campaign) {
+    const code = campaign.active ? "active" : campaign.upcoming ? "upcoming" : "expired";
+    const fallback = { active: "Active ✔", upcoming: "Upcoming ⏳", expired: "Expired ❌" }[code];
+    return { code, text: label("gui", "inventory", "status", code) || fallback };
+  }
+
+  function kickRewardProgress(reward) {
+    const progress = clamp(reward.progress || 0, 0, 1);
+    const minutes = reward.required_units || 0;
+    if (reward.claimed) {
+      return { code: "claimed", text: label("gui", "inventory", "status", "claimed") || "Claimed ✔" };
     }
+    if (progress >= 1) {
+      return {
+        code: "ready_to_claim",
+        text: label("gui", "inventory", "status", "ready_to_claim") || "Ready to claim ⏳",
+      };
+    }
+    if (progress > 0) {
+      return {
+        code: "in_progress",
+        text: formatTemplate(
+          label("gui", "inventory", "percent_progress") || "{percent} of {minutes} minutes",
+          { percent: percentText(progress), minutes }
+        ),
+      };
+    }
+    return {
+      code: "not_started",
+      text: formatTemplate(label("gui", "inventory", "minutes_progress") || "{minutes} minutes", {
+        minutes,
+      }),
+    };
+  }
 
-    for (const campaign of visible) {
-      const image = h("img", {
-        class: "campaign-image",
-        src: campaign.image_url,
-        alt: "",
-        loading: "lazy",
-        referrerpolicy: "no-referrer",
-      });
-      image.addEventListener("error", () => {
-        image.style.visibility = "hidden";
-      });
+  function kickRewardRemaining(reward) {
+    if (reward.claimed || (reward.progress || 0) >= 1) return 0;
+    return (reward.required_units || 0) * (1 - clamp(reward.progress || 0, 0, 1));
+  }
 
-      const info = h("div", { class: "campaign-info" });
-      info.append(
-        h("div", { class: "campaign-name", text: campaign.name }),
-        h("div", { class: "campaign-game", text: campaign.game.name }),
-        h("div", {
-          class: `campaign-status status-${campaign.status}`,
-          text: campaign.status_text,
-        })
-      );
+  function kickCurrentCampaign() {
+    const kick = state.kick;
+    if (!kick || !kick.current_campaign_id) return null;
+    return (kick.campaigns || []).find((c) => c.id === kick.current_campaign_id) || null;
+  }
 
-      const timeLabel = campaign.upcoming
-        ? formatTemplate(label("gui", "inventory", "starts") || "Starts: {time}", {
-            time: formatTs(campaign.starts_at),
-          })
-        : formatTemplate(label("gui", "inventory", "ends") || "Ends: {time}", {
-            time: formatTs(campaign.ends_at),
-          });
-      info.append(h("div", { class: "muted small", text: timeLabel }));
+  function kickCurrentReward(campaign) {
+    // Like Twitch's "first drop": the unfinished reward closest to completion.
+    const open = (campaign.rewards || []).filter((r) => kickRewardRemaining(r) > 0);
+    open.sort((a, b) => kickRewardRemaining(a) - kickRewardRemaining(b));
+    return open[0] || null;
+  }
 
-      const linkedText = campaign.eligible
-        ? label("gui", "inventory", "status", "linked") || "Linked ✔"
-        : label("gui", "inventory", "status", "not_linked") || "Not Linked ❌";
-      info.append(
-        h("a", {
-          href: campaign.link_url || "#",
-          target: "_blank",
-          rel: "noopener noreferrer",
-          text: linkedText,
-          style: campaign.eligible ? "color: var(--green)" : "color: var(--red)",
-        })
-      );
+  function twitchPlatform() {
+    const settings = state.settings || {};
+    const enabled = settings.twitch_enabled !== false;
+    const loggedIn = Boolean(state.login && state.login.user_id);
+    const watching = (state.channels?.list || []).find((c) => c.watching) || null;
+    const progress = state.progress && state.progress.active ? state.progress : null;
+    const summary = progress
+      ? `${progress.campaign.game}: ${progress.campaign.name} (${String(progress.drop.percentage).trim()})`
+      : "";
+    return {
+      enabled,
+      loggedIn,
+      watching: watching ? watching.name : null,
+      summary,
+      status: state.status || "—",
+      error: (state.login && state.login.error) || null,
+    };
+  }
 
-      const allowedTitle = label("gui", "inventory", "allowed_channels") || "Allowed Channels:";
-      const allowedNames =
-        campaign.allowed_channels && campaign.allowed_channels.length
-          ? campaign.allowed_channels.join("\n")
-          : label("gui", "inventory", "all_channels") || "All";
-      info.append(
-        h("div", {
-          class: "campaign-allowed",
-          text: `${allowedTitle}\n${allowedNames}`,
-        })
-      );
+  function kickPlatform() {
+    const kick = state.kick || {};
+    const campaign = kickCurrentCampaign();
+    let summary = "";
+    if (campaign) {
+      const reward = kickCurrentReward(campaign);
+      summary = `${campaign.game?.name || ""}: ${campaign.name}`;
+      if (reward) summary += ` (${percentText(reward.progress || 0)})`;
+    }
+    return {
+      enabled: Boolean(kick.enabled),
+      loggedIn: Boolean(kick.has_token),
+      watching: kick.current_channel || null,
+      summary,
+      status: kick.status || "—",
+      error: kick.error || null,
+    };
+  }
 
-      const dropsRow = h("div", { class: "drops-row" });
-      for (const drop of campaign.drops || []) {
-        const benefits = h("div", { class: "drop-benefits" });
-        for (const benefit of drop.benefits || []) {
-          const img = h("img", {
-            src: benefit.image_url,
-            alt: "",
-            loading: "lazy",
-            referrerpolicy: "no-referrer",
-          });
-          img.addEventListener("error", () => {
-            img.style.visibility = "hidden";
-          });
-          benefits.append(
-            h(
-              "div",
-              { class: "benefit", title: `${benefit.name} (${benefit.type})` },
-              img,
-              h("span", { class: "benefit-name", text: benefit.name })
-            )
-          );
-        }
-        const dropCard = h(
-          "div",
-          { class: "drop-card", title: drop.name || "" },
-          benefits,
-          h("div", {
-            class: `drop-progress progress-${drop.progress_code}`,
-            text: drop.progress_text || "",
-          })
-        );
-        dropsRow.append(dropCard);
-      }
+  function platformPill(p) {
+    if (!p.enabled) return "Disabled";
+    if (!p.loggedIn) return "Not logged in";
+    return p.watching ? "Watching" : "Idle";
+  }
 
-      const card = h("article", { class: "campaign-card" }, image, info, dropsRow);
-      container.append(card);
+  function platformDetail(p) {
+    if (!p.enabled) return "Disabled in Settings";
+    if (!p.loggedIn) return "Log in under Settings";
+    if (!p.watching) return "Not watching";
+    return p.summary ? `Watching ${p.watching} — ${p.summary}` : `Watching ${p.watching}`;
+  }
+
+  function renderPlatformPanel(prefix, p) {
+    setText(`${prefix}-state-pill`, platformPill(p));
+    setText(`${prefix}-status`, p.status);
+    setText(`${prefix}-channel-line`, platformDetail(p));
+    const errorBox = $(`${prefix}-error`);
+    if (errorBox) {
+      errorBox.textContent = p.error || "";
+      errorBox.classList.toggle("hidden", !p.error);
     }
   }
 
-  function renderOverview() {
-    // Twitch tile (Main-page platform overview).
-    const twitchEnabled = !state.settings || state.settings.twitch_enabled !== false;
-    const twPill = $("ov-twitch-pill");
-    if (twPill) twPill.textContent = twitchEnabled ? (state.process?.state || "—") : "Disabled";
-    setText("ov-twitch-status", state.status || "—");
-    const twDetail = $("ov-twitch-detail");
-    if (twDetail) {
-      let detail = "Not watching";
-      const watching = (state.channels?.list || []).find((c) => c.watching);
-      if (!twitchEnabled) detail = "Disabled in Settings";
-      else if (watching) detail = `Watching ${watching.name}`;
-      else if (state.progress?.active) detail = `${state.progress.campaign.game}: ${state.progress.campaign.name}`;
-      else if (state.login?.user_id) detail = `Logged in (user ${state.login.user_id})`;
-      else if (state.login?.status) detail = state.login.status;
-      twDetail.textContent = detail;
+  function renderMiningColumn(prefix, p, active) {
+    // Progress while mining; otherwise one line saying why not.
+    const mining = p.enabled && p.loggedIn && active;
+    setText(`ov-${prefix}-pill`, platformPill(p));
+    setText(`ov-${prefix}-status`, p.status);
+    setText(`ov-${prefix}-detail`, platformDetail(p));
+    $(`ov-${prefix}-detail`).classList.toggle("hidden", mining);
+    $(`${prefix}-mining-progress`).classList.toggle("hidden", !mining);
+  }
+
+  function setNamed(id, text) {
+    // Text that may be cut off with an ellipsis: keep the full text on hover.
+    const node = $(id);
+    if (!node) return;
+    node.textContent = text;
+    node.title = text;
+    const title = node.closest(".mining-title");
+    if (title) title.title = title.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  function renderPlatforms() {
+    const twitch = twitchPlatform();
+    const kick = kickPlatform();
+    // "Now mining" columns on the Main tab.
+    renderMiningColumn("twitch", twitch, Boolean(state.progress && state.progress.active));
+    renderMiningColumn("kick", kick, Boolean(kickCurrentCampaign()));
+    // Status cards above the campaign lists.
+    renderPlatformPanel("twitch", twitch);
+    renderPlatformPanel("kick", kick);
+  }
+
+  // Shared campaign card for both platforms.
+  function campaignCard(c) {
+    const image = h("img", {
+      class: "campaign-image",
+      src: c.imageUrl || null,
+      alt: "",
+      loading: "lazy",
+      referrerpolicy: "no-referrer",
+    });
+    if (!c.imageUrl) image.style.visibility = "hidden";
+    image.addEventListener("error", () => {
+      image.style.visibility = "hidden";
+    });
+
+    const info = h(
+      "div",
+      { class: "campaign-info" },
+      h("div", { class: "campaign-name", text: c.name }),
+      h("div", { class: "campaign-game" }, c.game || "", c.game ? gameButton(c.game) : null),
+      h("div", { class: `campaign-status status-${c.status.code}`, text: c.status.text }),
+      c.mining ? h("div", { class: "campaign-mining", text: "▶ Watching" }) : null,
+      h("div", { class: "muted small", text: c.timeText })
+    );
+    if (c.linked !== null && c.linked !== undefined) {
+      const linkedText = c.linked
+        ? label("gui", "inventory", "status", "linked") || "Linked ✔"
+        : label("gui", "inventory", "status", "not_linked") || "Not Linked ❌";
+      const style = c.linked ? "color: var(--green)" : "color: var(--red)";
+      info.append(
+        c.linkUrl
+          ? h("a", {
+              href: c.linkUrl,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              text: linkedText,
+              style,
+            })
+          : h("span", { class: "small", text: linkedText, style })
+      );
     }
-    // Kick tile.
-    const kick = state.kick;
-    if (!kick) return;
-    const pillText = kick.current_channel
-      ? "Watching"
-      : kick.enabled
-        ? kick.has_token
-          ? "Enabled"
-          : "No token"
-        : "Disabled";
-    const kPill = $("ov-kick-pill");
-    if (kPill) kPill.textContent = pillText;
-    setText("ov-kick-status", kick.status || "—");
-    const kDetail = $("ov-kick-detail");
-    if (kDetail) {
-      let detail = kick.current_channel ? `Watching kick.com/${kick.current_channel}` : "Not watching";
-      const current = (kick.campaigns || []).find((c) => c.id === kick.current_campaign_id);
-      if (current) {
-        const reward = (current.rewards || []).find((r) => !r.claimed);
-        detail += ` — ${current.name}`;
-        if (reward) detail += ` (${Math.round((reward.progress || 0) * 100)}% of ${reward.required_units} min)`;
+    const allowedTitle = label("gui", "inventory", "allowed_channels") || "Allowed Channels:";
+    const allowedNames = c.channels.length
+      ? c.channels.join("\n")
+      : label("gui", "inventory", "all_channels") || "All";
+    info.append(h("div", { class: "campaign-allowed", text: `${allowedTitle}\n${allowedNames}` }));
+
+    const dropsRow = h("div", { class: "drops-row" });
+    for (const drop of c.drops) {
+      const benefits = h("div", { class: "drop-benefits" });
+      for (const benefit of drop.benefits) {
+        const img = h("img", {
+          src: benefit.imageUrl || null,
+          alt: "",
+          loading: "lazy",
+          referrerpolicy: "no-referrer",
+        });
+        if (!benefit.imageUrl) img.style.visibility = "hidden";
+        img.addEventListener("error", () => {
+          img.style.visibility = "hidden";
+        });
+        benefits.append(
+          h(
+            "div",
+            { class: "benefit", title: benefit.title },
+            img,
+            h("span", { class: "benefit-name", text: benefit.name })
+          )
+        );
       }
-      kDetail.textContent = detail;
+      dropsRow.append(
+        h(
+          "div",
+          { class: "drop-card", title: drop.title || "" },
+          benefits,
+          h("div", {
+            class: `drop-progress progress-${drop.progressCode}`,
+            text: drop.progressText || "",
+          })
+        )
+      );
     }
+    return h(
+      "article",
+      { class: `campaign-card${c.mining ? " is-mining" : ""}` },
+      image,
+      info,
+      dropsRow
+    );
+  }
+
+  function gameButton(game) {
+    const rules = gameRules();
+    const listed = rules.listed(game);
+    const text = rules.whitelist ? (listed ? "Unselect" : "Select") : listed ? "Include" : "Exclude";
+    const title = rules.whitelist
+      ? listed
+        ? "Remove this game from the selected games"
+        : "Add this game to the selected games"
+      : listed
+        ? "Remove this game from the excluded games"
+        : "Add this game to the excluded games";
+    return h("button", {
+      class: `btn btn-tiny game-toggle${rules.allows(game) ? " is-allowed" : ""}`,
+      type: "button",
+      text,
+      title,
+      onclick: () => toggleGame(game),
+    });
+  }
+
+  function renderCampaignList(containerId, cards, emptyText, noMatchText, total) {
+    const container = $(containerId);
+    if (!container) return;
+    const count = $(containerId === "inventory-list" ? "twitch-campaign-count" : "kick-campaign-count");
+    if (count) count.textContent = total ? `${cards.length}/${total}` : "";
+    container.replaceChildren();
+    if (!cards.length) {
+      container.append(h("div", { class: "empty-state", text: total ? noMatchText : emptyText }));
+      return;
+    }
+    container.append(...cards);
+  }
+
+  function renderInventory() {
+    if (!state.settings) return;
+    const filters = state.filters;
+    const rules = gameRules();
+    const miningId = state.progress && state.progress.active ? state.progress.campaign_id : null;
+    const inventory = state.inventory || [];
+
+    const cards = inventory
+      .filter((campaign) => {
+        const gameName = campaign.game && campaign.game.name;
+        if (!(campaign.required_minutes > 0)) return false;
+        if (!(filters.not_linked || campaign.eligible)) return false;
+        if (
+          !(
+            campaign.active ||
+            (filters.upcoming && campaign.upcoming) ||
+            (filters.expired && campaign.expired)
+          )
+        ) {
+          return false;
+        }
+        if (!(filters.excluded || rules.allows(gameName))) return false;
+        return filters.finished || !campaign.finished;
+      })
+      .map((campaign) =>
+        campaignCard({
+          imageUrl: campaign.image_url,
+          name: campaign.name,
+          game: campaign.game.name,
+          status: { code: campaign.status, text: campaign.status_text },
+          mining: campaign.id === miningId,
+          timeText: campaignTimeText(campaign),
+          linked: Boolean(campaign.eligible),
+          linkUrl: campaign.link_url,
+          channels: campaign.allowed_channels || [],
+          drops: (campaign.drops || []).map((drop) => ({
+            title: drop.name,
+            benefits: (drop.benefits || []).map((benefit) => ({
+              name: benefit.name,
+              imageUrl: benefit.image_url,
+              title: `${benefit.name} (${benefit.type})`,
+            })),
+            progressCode: drop.progress_code,
+            progressText: drop.progress_text,
+          })),
+        })
+      );
+
+    const twitch = twitchPlatform();
+    const emptyText = !twitch.enabled
+      ? "Twitch is disabled. Enable it under Settings."
+      : !twitch.loggedIn
+        ? "No Twitch campaigns loaded yet. Log in under Settings."
+        : "No Twitch campaigns loaded yet.";
+    renderCampaignList(
+      "inventory-list",
+      cards,
+      emptyText,
+      "No Twitch campaigns match the current filters.",
+      inventory.length
+    );
+  }
+
+  function renderKickProgress() {
+    const campaign = kickCurrentCampaign();
+    if (!campaign) {
+      setText("kick-progress-game", "...");
+      setText("kick-progress-campaign", "...");
+      setText("kick-progress-campaign-pct", "-%");
+      setText("kick-progress-campaign-remaining", "—");
+      setText("kick-progress-drop", "...");
+      setText("kick-progress-drop-pct", "-%");
+      setText("kick-progress-drop-remaining", "—");
+      $("kick-progress-campaign-bar").style.width = "0%";
+      $("kick-progress-drop-bar").style.width = "0%";
+      return;
+    }
+    const rewards = campaign.rewards || [];
+    const claimed = rewards.filter((r) => r.claimed).length;
+    const campaignProgress = rewards.length
+      ? rewards.reduce((sum, r) => sum + (r.claimed ? 1 : clamp(r.progress || 0, 0, 1)), 0) /
+        rewards.length
+      : 0;
+    setNamed("kick-progress-game", campaign.game?.name || "—");
+    setNamed("kick-progress-campaign", campaign.name);
+    setText(
+      "kick-progress-campaign-pct",
+      `${percentText(campaignProgress)} (${claimed}/${rewards.length})`
+    );
+    setText(
+      "kick-progress-campaign-remaining",
+      approxRemainingText(Math.max(0, ...rewards.map(kickRewardRemaining)))
+    );
+    $("kick-progress-campaign-bar").style.width = `${clamp(campaignProgress * 100, 0, 100)}%`;
+    const reward = kickCurrentReward(campaign);
+    setNamed("kick-progress-drop", reward ? reward.name : "...");
+    setText("kick-progress-drop-pct", reward ? percentText(reward.progress || 0) : "-%");
+    setText("kick-progress-drop-remaining", reward ? approxRemainingText(kickRewardRemaining(reward)) : "—");
+    $("kick-progress-drop-bar").style.width = reward
+      ? `${clamp((reward.progress || 0) * 100, 0, 100)}%`
+      : "0%";
   }
 
   function renderKick() {
     const kick = state.kick;
     if (!kick) return;
-    setText("kick-status", kick.status || "—");
-    const pillText = kick.current_channel
-      ? "Watching"
-      : kick.enabled
-        ? kick.has_token
-          ? "Enabled"
-          : "No token"
-        : "Disabled";
-    const statePill = $("kick-state-pill");
-    if (statePill) statePill.textContent = pillText;
-    const helpKickClear = $("help-kick-clear-btn");
-    if (helpKickClear) helpKickClear.disabled = !kick.has_token;
-    renderOverview();
-    const channelPill = $("kick-channel-pill");
-    if (channelPill) {
-      channelPill.textContent = kick.current_channel
-        ? `Watching kick.com/${kick.current_channel}`
-        : "Not watching";
-    }
     const tokenState = $("kick-token-state");
-    if (tokenState) tokenState.textContent = kick.has_token ? "Token saved" : "No token";
-    const errorBox = $("kick-error");
-    if (errorBox) {
-      if (kick.error) {
-        errorBox.textContent = kick.error;
-        errorBox.classList.remove("hidden");
-      } else {
-        errorBox.classList.add("hidden");
-      }
-    }
+    if (tokenState) tokenState.textContent = kick.has_token ? "Token saved" : "Logged out";
+    $("kick-clear-btn").disabled = !kick.has_token;
+    $("help-kick-clear-btn").disabled = !kick.has_token;
+    renderPlatforms();
+    renderKickProgress();
+    renderKickWebsocket();
+    renderGameSuggestions();
 
-    const container = $("kick-campaigns-list");
-    if (!container) return;
-    container.replaceChildren();
-    const campaigns = kick.campaigns || [];
-    if (!campaigns.length) {
-      container.append(
-        h("div", { class: "empty-state", text: "No Kick campaigns loaded yet. Enable Kick and save a session token." })
-      );
-      return;
-    }
-    // Mirror the Twitch inventory filters (no "not linked" here: Kick
-    // campaigns carry no per-campaign link state in their API payload).
-    const nowMs = Date.now();
+    // Same filters and game selection as the Twitch inventory.
+    const filters = state.filters;
     const rules = gameRules();
-    const visibleCampaigns = campaigns.filter((campaign) => {
-      const upcoming = !!campaign.starts_at && campaign.starts_at * 1000 > nowMs;
-      const expired = !!campaign.ends_at && campaign.ends_at * 1000 < nowMs;
-      if (
-        !(
-          campaign.active ||
-          (state.kickFilters.upcoming && upcoming) ||
-          (state.kickFilters.expired && expired)
-        )
-      ) {
-        return false;
-      }
-      const gameName = campaign.game && campaign.game.name;
-      if (!(state.kickFilters.excluded || rules.allows(gameName))) return false;
-      if (!(state.kickFilters.finished || !campaign.finished)) return false;
-      return true;
-    });
-    if (!visibleCampaigns.length) {
-      container.append(
-        h("div", { class: "empty-state", text: "No Kick campaigns match the current filters." })
-      );
-      return;
-    }
-    for (const campaign of visibleCampaigns) {
-      const info = h("div", { class: "campaign-info" });
-      const watching = kick.current_campaign_id === campaign.id;
-      info.append(
-        h("div", { class: "campaign-name", text: campaign.name }),
-        h("div", { class: "campaign-game", text: (campaign.game && campaign.game.name) || "" }),
-        h("div", {
-          class: `campaign-status status-${campaign.finished ? "claimed" : campaign.active ? "active" : "expired"}`,
-          text: watching ? "Watching" : campaign.finished ? "Finished" : campaign.progress_status || campaign.status || "",
-        })
-      );
-      if (campaign.ends_at) {
-        info.append(h("div", { class: "muted small", text: `Ends: ${formatTs(campaign.ends_at)}` }));
-      }
-      const channelNames = (campaign.channels || []).map((ch) => ch.username || ch.slug);
-      info.append(
-        h("div", {
-          class: "campaign-allowed",
-          text: `Channels: ${channelNames.length ? channelNames.join(", ") : "All live channels in this category"}`,
-        })
-      );
-      const rewardsRow = h("div", { class: "drops-row" });
-      for (const reward of campaign.rewards || []) {
-        const pct = Math.round((reward.progress || 0) * 100);
-        const rewardText = reward.claimed
-          ? `${reward.name} — claimed`
-          : `${reward.name} — ${pct}% of ${reward.required_units} min`;
-        rewardsRow.append(
-          h(
-            "div",
-            { class: "drop-card", title: reward.name || "" },
-            h("div", { class: `drop-progress progress-${reward.claimed ? "claimed" : pct > 0 ? "in_progress" : "not_started"}`, text: rewardText })
+    const campaigns = kick.campaigns || [];
+    const cards = campaigns
+      .filter((campaign) => {
+        if (!(filters.not_linked || campaign.linked !== false)) return false;
+        if (
+          !(
+            campaign.active ||
+            (filters.upcoming && campaign.upcoming) ||
+            (filters.expired && campaign.expired)
           )
-        );
-      }
-      const cardChildren = [];
-      if (campaign.game_image) {
-        const image = h("img", {
-          class: "campaign-image",
-          src: campaign.game_image,
-          alt: "",
-          loading: "lazy",
-          referrerpolicy: "no-referrer",
-        });
-        image.addEventListener("error", () => {
-          image.style.visibility = "hidden";
-        });
-        cardChildren.push(image);
-      }
-      cardChildren.push(info, rewardsRow);
-      container.append(h("article", { class: "campaign-card" }, ...cardChildren));
-    }
+        ) {
+          return false;
+        }
+        if (!(filters.excluded || rules.allows(campaign.game && campaign.game.name))) return false;
+        return filters.finished || !campaign.finished;
+      })
+      .map((campaign) =>
+        campaignCard({
+          imageUrl: campaign.game_image,
+          name: campaign.name,
+          game: (campaign.game && campaign.game.name) || "",
+          status: campaignStatus(campaign),
+          mining: kick.current_campaign_id === campaign.id,
+          timeText: campaignTimeText(campaign),
+          linked: campaign.linked,
+          linkUrl: campaign.url,
+          channels: truncatedNames((campaign.channels || []).map((ch) => ch.username || ch.slug)),
+          drops: (campaign.rewards || []).map((reward) => {
+            const progress = kickRewardProgress(reward);
+            return {
+              title: reward.name,
+              benefits: [{ name: reward.name, imageUrl: reward.image_url, title: reward.name }],
+              progressCode: progress.code,
+              progressText: progress.text,
+            };
+          }),
+        })
+      );
+
+    const emptyText = !kick.enabled
+      ? "Kick is disabled. Enable it under Settings."
+      : !kick.has_token
+        ? "No Kick campaigns loaded yet. Save a session token under Settings."
+        : "No Kick campaigns loaded yet.";
+    renderCampaignList(
+      "kick-campaigns-list",
+      cards,
+      emptyText,
+      "No Kick campaigns match the current filters.",
+      campaigns.length
+    );
   }
 
   function setInputIfNotFocused(id, value) {
@@ -843,16 +1093,8 @@
     $("setting-enable-badges-emotes").checked = Boolean(settings.enable_badges_emotes);
     $("setting-available-drops-check").checked = Boolean(settings.available_drops_check);
 
-    // Datalist suggestions
-    const games = settings.games || [];
-    const datalist = $("game-names");
-    datalist.replaceChildren(
-      ...games.map((name) => h("option", { value: name }))
-    );
-
-    // Priority list
-    renderPriorityList();
-    renderExcludeList();
+    renderGameSuggestions();
+    renderGameList();
   }
 
   function fillSelect(select, options, value) {
@@ -867,65 +1109,71 @@
     select.value = String(value);
   }
 
-  function renderPriorityList() {
-    const list = $("priority-list");
+  function renderGameSuggestions() {
+    // Suggest every game with a Twitch or Kick campaign.
+    const names = new Map();
+    for (const name of (state.settings && state.settings.games) || []) {
+      names.set(foldName(name), name);
+    }
+    for (const campaign of (state.kick && state.kick.campaigns) || []) {
+      const name = campaign.game && campaign.game.name;
+      if (name && !names.has(foldName(name))) names.set(foldName(name), name);
+    }
+    const sorted = [...names.values()].sort((a, b) => a.localeCompare(b));
+    const datalist = $("game-names");
+    if (datalist.dataset.signature === sorted.join("|")) return;
+    datalist.dataset.signature = sorted.join("|");
+    datalist.replaceChildren(...sorted.map((name) => h("option", { value: name })));
+  }
+
+  function gameSelectionHint(rules) {
+    const settings = state.settings || {};
+    const order = (settings.campaign_orders || []).find((o) => o.value === settings.campaign_order);
+    if (rules.whitelist && settings.campaign_order === "as_listed") {
+      return "Twitch and Kick mine only the games below, top to bottom.";
+    }
+    const scope = rules.whitelist
+      ? "Twitch and Kick mine only the games below."
+      : "Twitch and Kick mine every game except the ones below.";
+    return order ? `${scope} Order: ${order.label}.` : scope;
+  }
+
+  function renderGameList() {
+    const list = $("game-list");
     if (!list || !state.settings) return;
-    const items = state.settings.priority || [];
+    const rules = gameRules();
+    setText("game-list-title", rules.whitelist ? "Selected games" : "Excluded games");
+    setText("game-selection-hint", gameSelectionHint(rules));
+    document.querySelectorAll(".reorder-only").forEach((button) => {
+      button.classList.toggle("hidden", !rules.whitelist);
+    });
+    const items = sortedGameList(rules);
     list.replaceChildren();
     if (!items.length) {
       list.append(
-        h("li", { class: "empty-hint", text: "No priority games yet." })
+        h("li", {
+          class: "empty-hint",
+          text: rules.whitelist
+            ? "No games selected yet: nothing will be mined. Add games here or with Select on a campaign."
+            : "No games excluded.",
+        })
       );
-      state.prioritySelected = null;
+      state.gameSelected = null;
       return;
     }
-    if (
-      state.prioritySelected === null ||
-      state.prioritySelected < 0 ||
-      state.prioritySelected >= items.length
-    ) {
-      state.prioritySelected = null;
+    if (state.gameSelected !== null && !items.includes(state.gameSelected)) {
+      state.gameSelected = null;
     }
     items.forEach((name, index) => {
-      const li = h("li", {
-        text: name,
-        class: state.prioritySelected === index ? "is-selected" : "",
-      });
+      const li = h(
+        "li",
+        { class: state.gameSelected === name ? "is-selected" : "" },
+        rules.whitelist ? h("span", { class: "game-rank", text: `${index + 1}.` }) : null,
+        name
+      );
       li.addEventListener("click", () => {
-        state.prioritySelected = index;
-        renderPriorityList();
-      });
-      list.append(li);
-    });
-  }
-
-  function renderExcludeList() {
-    const list = $("exclude-list");
-    if (!list || !state.settings) return;
-    const items = [...(state.settings.exclude || [])].sort((a, b) =>
-      a.localeCompare(b)
-    );
-    list.replaceChildren();
-    if (!items.length) {
-      list.append(h("li", { class: "empty-hint", text: "No excluded games yet." }));
-      state.excludeSelected = null;
-      return;
-    }
-    if (
-      state.excludeSelected === null ||
-      state.excludeSelected < 0 ||
-      state.excludeSelected >= items.length
-    ) {
-      state.excludeSelected = null;
-    }
-    items.forEach((name, index) => {
-      const li = h("li", {
-        text: name,
-        class: state.excludeSelected === index ? "is-selected" : "",
-      });
-      li.addEventListener("click", () => {
-        state.excludeSelected = index;
-        renderExcludeList();
+        state.gameSelected = name;
+        renderGameList();
       });
       list.append(li);
     });
@@ -939,6 +1187,7 @@
     applyTheme();
     renderSettings();
     renderInventory();
+    renderKick();
     renderChannels();
     renderWebsockets();
     renderProgress();
@@ -1178,20 +1427,33 @@
       $(id).addEventListener("change", (event) => {
         state.filters[key] = event.target.checked;
         renderInventory();
-      });
-    }
-    const kickMapping = {
-      "kick-filter-upcoming": "upcoming",
-      "kick-filter-expired": "expired",
-      "kick-filter-excluded": "excluded",
-      "kick-filter-finished": "finished",
-    };
-    for (const [id, key] of Object.entries(kickMapping)) {
-      $(id).addEventListener("change", (event) => {
-        state.kickFilters[key] = event.target.checked;
         renderKick();
       });
     }
+  }
+
+  function setupPlatformTabs() {
+    const buttons = Array.from(document.querySelectorAll(".subtab-btn"));
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        state.platformTab = button.dataset.platform;
+        buttons.forEach((b) => {
+          const active = b === button;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        document.querySelectorAll(".platform-panel").forEach((panel) => {
+          panel.classList.toggle("is-active", panel.id === `platform-${state.platformTab}`);
+        });
+      });
+    }
+    $("refresh-campaigns-btn").addEventListener("click", async () => {
+      const kick = state.platformTab === "kick";
+      const result = await api(kick ? "/api/kick/refresh" : "/api/reload");
+      const name = kick ? "Kick" : "Twitch";
+      if (!result.ok) showToast(result.error, "error", name);
+      else showToast(`${name} campaigns refreshing…`, "info");
+    });
   }
 
   function setupSettingsEvents() {
@@ -1255,106 +1517,52 @@
     }
   }
 
-  function setupPriorityEvents() {
-    $("priority-add-form").addEventListener("submit", async (event) => {
+  function setupGameListEvents() {
+    $("game-add-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const input = $("priority-input");
+      const input = $("game-input");
       const name = input.value.trim();
       if (!name) return;
-      const list = [...((state.settings && state.settings.priority) || [])];
-      if (list.includes(name)) {
-        state.prioritySelected = list.indexOf(name);
-        renderPriorityList();
+      const rules = gameRules();
+      const existing = rules.list.find((item) => foldName(item) === foldName(name));
+      if (existing) {
+        state.gameSelected = existing;
+        renderGameList();
         input.value = "";
         return;
       }
-      list.push(name);
-      const snapshot = await updateSettings({ priority: list });
+      const snapshot = await updateSettings({ [rules.key]: [...rules.list, name] });
       if (snapshot) {
-        state.prioritySelected = list.length - 1;
-        renderPriorityList();
+        state.gameSelected = name;
+        renderGameList();
         input.value = "";
       }
     });
 
-    document.querySelectorAll("[data-priority-action]").forEach((button) => {
+    document.querySelectorAll("[data-game-action]").forEach((button) => {
       button.addEventListener("click", async () => {
-        const list = [...((state.settings && state.settings.priority) || [])];
-        const action = button.dataset.priorityAction;
-        const index = state.prioritySelected;
-        if (index === null || index < 0 || index >= list.length) {
-          showToast("Select a game from the priority list first.", "error");
+        const rules = gameRules();
+        const list = sortedGameList(rules);
+        const action = button.dataset.gameAction;
+        const index = list.indexOf(state.gameSelected);
+        if (index < 0) {
+          showToast("Select a game from the list first.", "error");
           return;
         }
-        const previousIndex = index;
-        let nextIndex = index;
+        const [item] = list.splice(index, 1);
         if (action === "delete") {
-          list.splice(index, 1);
-          nextIndex = list.length ? Math.min(index, list.length - 1) : null;
+          state.gameSelected = list.length ? list[Math.min(index, list.length - 1)] : null;
         } else if (action === "top") {
-          const [item] = list.splice(index, 1);
           list.unshift(item);
-          nextIndex = 0;
         } else if (action === "up") {
-          if (index === 0) return;
-          const [item] = list.splice(index, 1);
-          list.splice(index - 1, 0, item);
-          nextIndex = index - 1;
+          list.splice(Math.max(0, index - 1), 0, item);
         } else if (action === "down") {
-          if (index === list.length - 1) return;
-          const [item] = list.splice(index, 1);
-          list.splice(index + 1, 0, item);
-          nextIndex = index + 1;
+          list.splice(Math.min(list.length, index + 1), 0, item);
         } else if (action === "bottom") {
-          const [item] = list.splice(index, 1);
           list.push(item);
-          nextIndex = list.length - 1;
         }
-        state.prioritySelected = nextIndex;
-        renderPriorityList();
-        const snapshot = await updateSettings({ priority: list });
-        if (!snapshot) {
-          state.prioritySelected = previousIndex;
-          renderPriorityList();
-        }
+        await updateSettings({ [rules.key]: list });
       });
-    });
-  }
-
-  function setupExcludeEvents() {
-    $("exclude-add-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const input = $("exclude-input");
-      const name = input.value.trim();
-      if (!name) return;
-      const list = [...((state.settings && state.settings.exclude) || [])];
-      if (list.includes(name)) {
-        input.value = "";
-        return;
-      }
-      list.push(name);
-      const snapshot = await updateSettings({ exclude: list });
-      if (snapshot) input.value = "";
-    });
-
-    $("exclude-delete-btn").addEventListener("click", async () => {
-      const items = [...((state.settings && state.settings.exclude) || [])].sort((a, b) =>
-        a.localeCompare(b)
-      );
-      const index = state.excludeSelected;
-      if (index === null || index < 0 || index >= items.length) {
-        showToast("Select a game from the exclude list first.", "error");
-        return;
-      }
-      const previousIndex = index;
-      items.splice(index, 1);
-      state.excludeSelected = items.length ? Math.min(index, items.length - 1) : null;
-      renderExcludeList();
-      const snapshot = await updateSettings({ exclude: items });
-      if (!snapshot) {
-        state.excludeSelected = previousIndex;
-        renderExcludeList();
-      }
     });
   }
 
@@ -1426,10 +1634,12 @@
       }
     });
 
-    $("help-kick-clear-btn").addEventListener("click", async () => {
+    async function clearKickToken() {
       const snapshot = await updateSettings({ kick_session_token: "" });
       if (snapshot) showToast("Kick session token cleared.", "success", "Kick");
-    });
+    }
+    $("kick-clear-btn").addEventListener("click", clearKickToken);
+    $("help-kick-clear-btn").addEventListener("click", clearKickToken);
 
     $("kick-import-browser-btn").addEventListener("click", async () => {
       showToast("Looking for a Kick session cookie in your browsers…", "info");
@@ -1446,15 +1656,6 @@
       const value = event.target.checked;
       const snapshot = await updateSettings({ kick_enabled: value });
       if (!snapshot) event.target.checked = !value;
-    });
-
-    $("kick-refresh-btn").addEventListener("click", async () => {
-      const result = await api("/api/kick/refresh");
-      if (!result.ok) {
-        showToast(result.error, "error", "Kick");
-      } else {
-        showToast("Kick campaigns refreshing…", "info");
-      }
     });
   }
 
@@ -1493,8 +1694,17 @@
         panels.forEach((panel) => {
           panel.classList.toggle("is-active", panel.id === `tab-${tab}`);
         });
-        if (tab === "inventory") renderInventory();
+        if (tab === "campaigns") {
+          renderInventory();
+          renderKick();
+        }
+        // keep the open tab in the address, so it survives a reload
+        history.replaceState(null, "", tab === "main" ? location.pathname : `#${tab}`);
       });
+    }
+    const initial = location.hash.slice(1);
+    if (initial && initial !== "main") {
+      buttons.find((b) => b.dataset.tab === initial)?.click();
     }
     document.querySelectorAll("[data-goto-tab]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -1507,15 +1717,6 @@
     $("scroll-log-btn").addEventListener("click", () => {
       const pre = $("log-output");
       pre.scrollTop = pre.scrollHeight;
-    });
-
-    $("refresh-inventory-btn").addEventListener("click", async () => {
-      try {
-        await fetchState();
-        showToast("Inventory view refreshed.", "info");
-      } catch (err) {
-        showToast("Could not refresh state.", "error");
-      }
     });
 
     $("close-server-btn").addEventListener("click", async () => {
@@ -1541,10 +1742,10 @@
   async function init() {
     setupTabs();
     setupFilters();
+    setupPlatformTabs();
     setupLoginEvents();
     setupSettingsEvents();
-    setupPriorityEvents();
-    setupExcludeEvents();
+    setupGameListEvents();
     setupKickEvents();
     setupChannelsEvents();
     setupMiscEvents();

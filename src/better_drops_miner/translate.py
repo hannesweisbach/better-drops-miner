@@ -426,17 +426,17 @@ default_translation: Translation = {
             ),
             "getting_started": "Getting Started",
             "getting_started_text": (
-                "1. Login to the application.\n"
-                "2. Ensure your Twitch account is linked to all campaigns "
+                "1. Log in to Twitch and/or Kick under Settings.\n"
+                "2. Ensure your accounts are linked to all campaigns "
                 "you're interested in mining.\n"
-                "3. In Settings, choose which games to mine: "
-                "\"Only selected games\" mines just the games on the \"Priority\" list, "
-                "\"All games except excluded\" mines everything except the games on "
-                "the \"Exclude\" list.\n"
+                "3. On the Campaigns tab, choose which games to mine: "
+                "\"Only selected games\" mines just the games in the list, "
+                "\"All games except excluded\" mines everything except the games in the list.\n"
                 "4. Choose the order: \"As listed\" mines the selected games from the top "
                 "of the list down; \"Ending soonest\" and \"Low availability\" "
                 "put the most urgent campaigns first.\n"
-                "5. Changes take effect immediately: "
+                "5. Add games by name, or with the Select / Exclude button on a campaign.\n"
+                "6. Changes take effect immediately: "
                 "the miner re-checks its targets automatically."
             ),
             "invalidate": {

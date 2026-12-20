@@ -12,6 +12,7 @@ from better_drops_miner.constants import CampaignOrder, GameSelection
 from better_drops_miner.kick import (
     KickCampaign,
     KickChannelStatus,
+    KickProgress,
     KickReward,
     KickStreamCandidate,
 )
@@ -102,6 +103,31 @@ class KickSelectionTests(unittest.IsolatedAsyncioTestCase):
         chosen = self.kick._choose_campaign()
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen.id, "1")
+
+    async def test_snapshot_state_flags(self) -> None:
+        now = datetime.now(timezone.utc)
+        active = self.campaign("1", "Game A")
+        upcoming = self.campaign("2", "Game B")
+        upcoming.status = "upcoming"
+        upcoming.starts_at = now + timedelta(days=1)
+        expired = self.campaign("3", "Game C")
+        expired.ends_at = now - timedelta(minutes=1)
+        progress = KickProgress(campaign_id="1", linked=False)
+
+        snap = active.to_snapshot(progress)
+        self.assertEqual(
+            (snap["active"], snap["upcoming"], snap["expired"], snap["linked"]),
+            (True, False, False, False),
+        )
+        snap = upcoming.to_snapshot(None)
+        self.assertEqual(
+            (snap["active"], snap["upcoming"], snap["expired"], snap["linked"]),
+            (False, True, False, None),
+        )
+        snap = expired.to_snapshot(None)
+        self.assertEqual(
+            (snap["active"], snap["upcoming"], snap["expired"]), (False, False, True)
+        )
 
     async def test_cycle_skips_candidates_without_ids(self) -> None:
         self.settings.kick_enabled = True

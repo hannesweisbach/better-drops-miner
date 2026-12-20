@@ -165,6 +165,9 @@ class KickCampaign:
                     "claimed": entry.claimed if entry else False,
                 }
             )
+        now = datetime.now(timezone.utc)
+        active = self.active
+        upcoming = not active and self.starts_at is not None and now < self.starts_at
         return {
             "id": self.id,
             "name": self.name,
@@ -172,7 +175,12 @@ class KickCampaign:
             "game_image": self.game_image,
             "url": self.url,
             "status": self.status,
-            "active": self.active,
+            "active": active,
+            # same campaign state flags as the Twitch inventory snapshot
+            "upcoming": upcoming,
+            "expired": not active and not upcoming,
+            # None until Kick reports the account connection for this campaign
+            "linked": progress.linked if progress else None,
             "progress_status": progress.status if progress else "not_started",
             "progress_units": progress.progress_units if progress else 0,
             "finished": self.finished(progress),
@@ -617,6 +625,16 @@ class KickViewerWatcher:
     def task(self) -> asyncio.Task[None] | None:
         return self._task
 
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "slug": self.slug,
+            "connected": self.connected,
+            "events_sent": self.events_sent,
+            "last_event": self.last_event or None,
+            "interval": self._interval,
+            "error": self.error,
+        }
+
     def start(self) -> None:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run(), name=f"kick-watch-{self.slug}")
@@ -803,6 +821,7 @@ class KickMiner:
             "current_campaign_id": self._current_campaign_id,
             "current_channel": self._current_channel,
             "watching_since": self._watching_since,
+            "watcher": self._watcher.snapshot() if self._watcher is not None else None,
             # All campaigns; the UI filters (like the Twitch inventory tab).
             "campaigns": [
                 campaign.to_snapshot(self._progress.get(campaign.id))
