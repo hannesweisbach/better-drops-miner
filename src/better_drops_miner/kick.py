@@ -1025,7 +1025,7 @@ class KickMiner:
 
         campaign = self._choose_campaign()
         if campaign is None:
-            self._set_status("No active Kick campaigns to mine")
+            self._set_status("No active Kick campaigns for your game selection")
             await self._sleep(IDLE_INTERVAL)
             return
 
@@ -1137,6 +1137,12 @@ class KickMiner:
                 if campaign.finished(progress.get(campaign.id)):
                     self._set_status(f"Finished {campaign.name}")
                     self._twitch.print(f"Kick: finished campaign {campaign.name}")
+                    break
+                if not self._is_selected(campaign):
+                    self._twitch.print(
+                        f"Kick: {campaign.name} is no longer in your game selection; stopping"
+                    )
+                    self._set_status(f"Skipping {campaign.name} (not in game selection)")
                     break
                 if self._is_duplicated(campaign):
                     # Twitch picked this game/reward up since we started.

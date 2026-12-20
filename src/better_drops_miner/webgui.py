@@ -1528,6 +1528,9 @@ class HeadlessGUI:
             )
         if reload_changed:
             self._twitch.change_state(State.INVENTORY_FETCH)
+            kick = getattr(self._twitch, "kick", None)
+            if kick is not None:
+                kick.wake()
         self.queue_snapshot("settings")
         return self._settings_snapshot()
 
