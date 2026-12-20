@@ -6,7 +6,9 @@ from typing import Any, TypedDict, TYPE_CHECKING
 from yarl import URL
 
 from .utils import json_load, json_save, merge_json
-from .constants import SETTINGS_PATH, DEFAULT_LANG, PriorityMode
+from .constants import (
+    SETTINGS_PATH, DEFAULT_LANG, CampaignOrder, GameSelection, PriorityMode
+)
 
 if TYPE_CHECKING:
     from .main import ParsedArgs
@@ -16,12 +18,15 @@ class SettingsFile(TypedDict):
     proxy: URL
     language: str
     dark_mode: bool
+    # selection list (whitelist, ordered) and exclude list (blacklist);
+    # game_selection decides which one is in effect
     exclude: set[str]
     priority: list[str]
+    game_selection: GameSelection
+    campaign_order: CampaignOrder
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
-    priority_mode: PriorityMode
 
 
 default_settings: SettingsFile = {
@@ -30,16 +35,38 @@ default_settings: SettingsFile = {
     "exclude": set(),
     "dark_mode": False,
     "language": DEFAULT_LANG,
+    "game_selection": GameSelection.SELECTED,
+    "campaign_order": CampaignOrder.AS_LISTED,
     "claim_notifications": True,
     "enable_badges_emotes": False,
     "available_drops_check": False,
-    "priority_mode": PriorityMode.PRIORITY_ONLY,
+}
+
+
+_LEGACY_PRIORITY_MODES = {
+    PriorityMode.PRIORITY_ONLY: (GameSelection.SELECTED, CampaignOrder.AS_LISTED),
+    PriorityMode.ENDING_SOONEST: (
+        GameSelection.ALL_EXCEPT_EXCLUDED, CampaignOrder.ENDING_SOONEST
+    ),
+    PriorityMode.LOW_AVBL_FIRST: (
+        GameSelection.ALL_EXCEPT_EXCLUDED, CampaignOrder.LOW_AVAILABILITY
+    ),
 }
 
 
 def _migrate(raw: dict[str, Any]) -> bool:
     """Convert settings written by older versions in place. True if anything changed."""
     changed = False
+    # "priority_mode" mixed which games to mine with their order
+    legacy_mode = raw.pop("priority_mode", None)
+    if legacy_mode is not None:
+        changed = True
+        if "game_selection" not in raw and "campaign_order" not in raw:
+            if not isinstance(legacy_mode, PriorityMode):
+                legacy_mode = PriorityMode.PRIORITY_ONLY
+            selection, order = _LEGACY_PRIORITY_MODES[legacy_mode]
+            raw["game_selection"] = selection
+            raw["campaign_order"] = order
     # there is no tray: the setting controls the web UI's drop claim pop-ups
     if "tray_notifications" in raw:
         changed = True
@@ -71,10 +98,11 @@ class Settings:
     dark_mode: bool
     exclude: set[str]
     priority: list[str]
+    game_selection: GameSelection
+    campaign_order: CampaignOrder
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
-    priority_mode: PriorityMode
 
     PASSTHROUGH = ("_settings", "_args", "_altered")
 

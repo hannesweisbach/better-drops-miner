@@ -21,6 +21,7 @@ from .webgui import HeadlessGUI
 from .channel import Channel
 from .websocket import WebsocketPool
 from .inventory import DropsCampaign
+from .selection import GameRules
 from .exceptions import (
     ExitRequest,
     GQLException,
@@ -51,7 +52,6 @@ from .constants import (
     WATCH_INTERVAL,
     State,
     ClientType,
-    PriorityMode,
     WebsocketTopic,
 )
 
@@ -702,36 +702,22 @@ class Twitch:
                         for drop in campaign.drops:
                             if drop.can_claim:
                                 await drop.claim()
-                # figure out which games we want
+                # figure out which games we want, in the configured order
                 self.wanted_games.clear()
-                exclude = self.settings.exclude
-                priority = self.settings.priority
-                priority_mode = self.settings.priority_mode
-                priority_only = priority_mode is PriorityMode.PRIORITY_ONLY
+                rules = GameRules(self.settings)
                 next_hour = datetime.now(timezone.utc) + timedelta(hours=1)
-                # sorted_campaigns: list[DropsCampaign] = list(self.inventory)
-                sorted_campaigns: list[DropsCampaign] = self.inventory
-                if not priority_only:
-                    if priority_mode is PriorityMode.ENDING_SOONEST:
-                        sorted_campaigns.sort(key=lambda c: c.ends_at)
-                    elif priority_mode is PriorityMode.LOW_AVBL_FIRST:
-                        sorted_campaigns.sort(key=lambda c: c.availability)
-                sorted_campaigns.sort(
-                    key=lambda c: (
-                        priority.index(c.game.name) if c.game.name in priority else MAX_INT
-                    )
+                sorted_campaigns: list[DropsCampaign] = sorted(
+                    self.inventory,
+                    key=lambda c: rules.sort_key(c.game.name, c.ends_at, c.availability),
                 )
                 for campaign in sorted_campaigns:
                     game: Game = campaign.game
                     if (
                         game not in self.wanted_games  # isn't already there
-                        # and isn't excluded by list or priority mode
-                        and game.name not in exclude
-                        and (not priority_only or game.name in priority)
+                        and rules.allows(game.name)  # is selected / isn't excluded
                         # and can be progressed within the next hour
                         and campaign.can_earn_within(next_hour)
                     ):
-                        # non-excluded games with no priority are placed last, below priority ones
                         self.wanted_games.append(game)
                 full_cleanup = True
                 self.restart_watching()

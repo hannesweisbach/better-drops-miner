@@ -20,7 +20,8 @@ from .constants import (
     WS_TOPICS_LIMIT,
     OUTPUT_FORMATTER,
     WINDOW_TITLE,
-    PriorityMode,
+    CampaignOrder,
+    GameSelection,
     State,
     WEB_DIR,
 )
@@ -828,11 +829,6 @@ class HeadlessGUI:
         self.port: int = int(getattr(twitch.settings, "web_port", 8080))
         self.bound_port: int = self.port
 
-        # Normalize priority mode in case settings file contains an invalid value.
-        if twitch.settings.priority_mode not in tuple(PriorityMode):
-            twitch.settings.priority_mode = PriorityMode.PRIORITY_ONLY
-            twitch.settings.alter()
-
         self.status = StatusBar(self)
         self.websockets = WebsocketStatus(self)
         self.login = LoginFlow(self)
@@ -1059,44 +1055,43 @@ class HeadlessGUI:
             self._last_state_name = state.name
         return self._last_state_name
 
+    def _selection_options(self) -> list[dict[str, str]]:
+        return [
+            {"value": GameSelection.SELECTED.value, "label": "Only selected games"},
+            {
+                "value": GameSelection.ALL_EXCEPT_EXCLUDED.value,
+                "label": "All games except excluded",
+            },
+        ]
+
+    def _order_options(self) -> list[dict[str, str]]:
+        return [
+            {"value": CampaignOrder.AS_LISTED.value, "label": "As listed"},
+            {
+                "value": CampaignOrder.ENDING_SOONEST.value,
+                "label": _("gui", "settings", "priority_modes", "ending_soonest"),
+            },
+            {
+                "value": CampaignOrder.LOW_AVAILABILITY.value,
+                "label": _("gui", "settings", "priority_modes", "low_availability"),
+            },
+        ]
+
     def _settings_snapshot(self) -> dict[str, Any]:
         settings = self._twitch.settings
-        priority_mode = settings.priority_mode
-        if priority_mode not in tuple(PriorityMode):
-            priority_mode = PriorityMode.PRIORITY_ONLY
-        priority_mode_labels = {
-            "priority_only": _("gui", "settings", "priority_modes", "priority_only"),
-            "ending_soonest": _("gui", "settings", "priority_modes", "ending_soonest"),
-            "low_availability": _("gui", "settings", "priority_modes", "low_availability"),
-        }
-        mode_labels = {
-            PriorityMode.PRIORITY_ONLY: priority_mode_labels["priority_only"],
-            PriorityMode.ENDING_SOONEST: priority_mode_labels["ending_soonest"],
-            PriorityMode.LOW_AVBL_FIRST: priority_mode_labels["low_availability"],
-        }
         return {
             "proxy": str(settings.proxy),
             "language": settings.language,
             "dark_mode": bool(settings.dark_mode),
             "exclude": sorted(settings.exclude),
             "priority": list(settings.priority),
+            "game_selection": settings.game_selection.value,
+            "game_selections": self._selection_options(),
+            "campaign_order": settings.campaign_order.value,
+            "campaign_orders": self._order_options(),
             "claim_notifications": bool(settings.claim_notifications),
             "enable_badges_emotes": bool(settings.enable_badges_emotes),
             "available_drops_check": bool(settings.available_drops_check),
-            "priority_mode": int(priority_mode.value),
-            "priority_mode_name": priority_mode.name,
-            "priority_modes": [
-                {
-                    "value": int(mode.value),
-                    "name": mode.name,
-                    "label": mode_labels[mode],
-                }
-                for mode in (
-                    PriorityMode.PRIORITY_ONLY,
-                    PriorityMode.ENDING_SOONEST,
-                    PriorityMode.LOW_AVBL_FIRST,
-                )
-            ],
             "games": sorted(self._game_names),
             "languages": list(_.languages),
             "labels": self._labels(),
@@ -1207,7 +1202,6 @@ class HeadlessGUI:
                     "general": {
                         "name": _("gui", "settings", "general", "name"),
                         "dark_mode": _("gui", "settings", "general", "dark_mode"),
-                        "priority_mode": _("gui", "settings", "general", "priority_mode"),
                         "proxy": _("gui", "settings", "general", "proxy"),
                     },
                     "advanced": {
@@ -1440,44 +1434,29 @@ class HeadlessGUI:
                 changed = True
                 reload_changed = True
 
-        if "priority_mode" in data:
-            raw_mode = data["priority_mode"]
-            mode: PriorityMode | None = None
-            if isinstance(raw_mode, PriorityMode):
-                mode = raw_mode
-            elif isinstance(raw_mode, bool):
-                mode = None
-            elif isinstance(raw_mode, int):
-                with suppress(ValueError):
-                    mode = PriorityMode(raw_mode)
-            elif isinstance(raw_mode, str):
-                if raw_mode in PriorityMode.__members__:
-                    mode = PriorityMode[raw_mode]
-                else:
-                    with suppress(ValueError):
-                        mode = PriorityMode(int(raw_mode))
-                    if mode is None:
-                        for candidate in PriorityMode:
-                            label = {
-                                PriorityMode.PRIORITY_ONLY: _(
-                                    "gui", "settings", "priority_modes", "priority_only"
-                                ),
-                                PriorityMode.ENDING_SOONEST: _(
-                                    "gui", "settings", "priority_modes", "ending_soonest"
-                                ),
-                                PriorityMode.LOW_AVBL_FIRST: _(
-                                    "gui", "settings", "priority_modes", "low_availability"
-                                ),
-                            }[candidate]
-                            if raw_mode == label:
-                                mode = candidate
-                                break
-            if mode is None:
-                raise ValueError("Invalid priority_mode value")
-            if settings.priority_mode != mode:
-                settings.priority_mode = mode
+        if "game_selection" in data:
+            selection = self._parse_enum(GameSelection, data["game_selection"], "game_selection")
+            if settings.game_selection is not selection:
+                settings.game_selection = selection
                 changed = True
                 reload_changed = True
+
+        if "campaign_order" in data:
+            order = self._parse_enum(CampaignOrder, data["campaign_order"], "campaign_order")
+            if settings.campaign_order is not order:
+                settings.campaign_order = order
+                changed = True
+                reload_changed = True
+
+        if (
+            settings.game_selection is GameSelection.ALL_EXCEPT_EXCLUDED
+            and settings.campaign_order is CampaignOrder.AS_LISTED
+        ):
+            # "As listed" needs the selection list; there is none to follow
+            # when mining every game, so fall back to the default order.
+            settings.campaign_order = CampaignOrder.ENDING_SOONEST
+            changed = True
+            reload_changed = True
 
         if changed:
             settings.save()
@@ -1492,6 +1471,19 @@ class HeadlessGUI:
             self._twitch.change_state(State.INVENTORY_FETCH)
         self.queue_snapshot("settings")
         return self._settings_snapshot()
+
+    @staticmethod
+    def _parse_enum(enum_cls: Any, raw: Any, name: str) -> Any:
+        if isinstance(raw, enum_cls):
+            return raw
+        if isinstance(raw, str):
+            if raw in enum_cls.__members__:
+                return enum_cls[raw]
+            try:
+                return enum_cls(raw)
+            except ValueError:
+                pass
+        raise ValueError(f"Invalid {name} value")
 
     # ------------------------------------------------------------------
     # Web server

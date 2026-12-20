@@ -256,9 +256,24 @@ class State(Enum):
 
 
 class PriorityMode(Enum):
+    # Legacy: only used to migrate settings files written before
+    # GameSelection/CampaignOrder replaced it.
     PRIORITY_ONLY = 0
     ENDING_SOONEST = 1
     LOW_AVBL_FIRST = 2
+
+
+class GameSelection(Enum):
+    # Which games are mined.
+    SELECTED = "selected"  # only the games on the selection list
+    ALL_EXCEPT_EXCLUDED = "all_except_excluded"  # every game not on the exclude list
+
+
+class CampaignOrder(Enum):
+    # Which of the mineable campaigns goes first.
+    AS_LISTED = "as_listed"  # selection list order (SELECTED only)
+    ENDING_SOONEST = "ending_soonest"
+    LOW_AVAILABILITY = "low_availability"  # least spare time per remaining minute
 
 
 class GQLQuery(JsonType):

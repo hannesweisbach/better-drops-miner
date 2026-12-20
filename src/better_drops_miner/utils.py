@@ -23,7 +23,7 @@ from typing import Any, Literal, Callable, Generic, Mapping, TypeVar, ParamSpec,
 from yarl import URL
 
 from .exceptions import ExitRequest, ReloadRequest
-from .constants import IS_PACKAGED, JsonType, PriorityMode
+from .constants import IS_PACKAGED, JsonType, CampaignOrder, GameSelection, PriorityMode
 from .constants import _resource_path as resource_path  # noqa
 
 
@@ -188,10 +188,25 @@ def _serialize(obj: Any) -> Any:
 
 
 _MISSING = object()
+
+
+def _enum_or_missing(enum_cls: type[Enum]) -> Callable[[Any], object]:
+    # An unknown value (hand edit, newer version) drops just that key, which
+    # then falls back to its default, instead of failing the whole file.
+    def load(value: Any) -> object:
+        try:
+            return enum_cls(value)
+        except ValueError:
+            return _MISSING
+    return load
+
+
 SERIALIZE_ENV: dict[str, Callable[[Any], object]] = {
     "set": set,
     "URL": URL,
-    "PriorityMode": PriorityMode,
+    "PriorityMode": _enum_or_missing(PriorityMode),
+    "GameSelection": _enum_or_missing(GameSelection),
+    "CampaignOrder": _enum_or_missing(CampaignOrder),
     "datetime": lambda d: datetime.fromtimestamp(d, timezone.utc),
 }
 

@@ -51,10 +51,19 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 - **Main**: miner status, campaign/drop progress, selected and watched channels, websocket status, and live output log.
 - **Inventory**: campaign list with progress, rewards, allowed channels, filters, and account link status.
-- **Settings**: language, priority mode, proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and priority and exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
+- **Settings**: language, game selection (see below), proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and the Priority and Exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
 - **Help**: useful links and token invalidation.
 
-Settings take effect immediately. Changes to the priority/exclude lists, priority mode, or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
+Settings take effect immediately. Changes to the game selection or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
+
+### Game selection
+
+Game names match case-insensitively.
+
+- **Only selected games** (default): only the games on the Priority list are mined. Order them **As listed** (top of the list first), **Ending soonest**, or **Low availability** (the least spare time relative to the remaining watch time first).
+- **All games except excluded**: every game is mined except the ones on the Exclude list, ordered by **Ending soonest** or **Low availability**.
+
+Only the list of the chosen mode is used; the other one is kept. Settings files from older versions are converted on load (`priority_mode`: *Priority list only* → Only selected games / As listed; *Ending soonest* and *Low availability* → All games except excluded with that order).
 
 ## Login
 

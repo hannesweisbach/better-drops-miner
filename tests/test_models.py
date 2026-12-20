@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from tests import _bootstrap
 
 from better_drops_miner.channel import Channel, Stream
-from better_drops_miner.constants import PriorityMode
+from better_drops_miner.constants import CampaignOrder, GameSelection
 from better_drops_miner.inventory import DropsCampaign
 from better_drops_miner.settings import Settings
 from better_drops_miner.twitch import Twitch
@@ -32,7 +32,8 @@ class ModelSnapshotTests(unittest.IsolatedAsyncioTestCase):
             web_port=0,
         )
         self.settings = Settings(args)
-        self.settings.priority_mode = PriorityMode.PRIORITY_ONLY
+        self.settings.game_selection = GameSelection.SELECTED
+        self.settings.campaign_order = CampaignOrder.AS_LISTED
         self.settings.enable_badges_emotes = True
         self.client = Twitch(self.settings)
         self.gui = self.client.gui

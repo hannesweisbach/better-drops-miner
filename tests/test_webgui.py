@@ -10,7 +10,7 @@ from yarl import URL
 
 from tests import _bootstrap
 
-from better_drops_miner.constants import PriorityMode
+from better_drops_miner.constants import CampaignOrder, GameSelection
 from better_drops_miner.settings import Settings
 from better_drops_miner.twitch import Twitch
 
@@ -40,7 +40,9 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 gui.update_settings({"proxy": "not a proxy"})
             with self.assertRaises(ValueError):
-                gui.update_settings({"priority_mode": "nonsense"})
+                gui.update_settings({"game_selection": "nonsense"})
+            with self.assertRaises(ValueError):
+                gui.update_settings({"campaign_order": "nonsense"})
             with self.assertRaises(ValueError):
                 gui.update_settings({"language": "Klingon"})
 
@@ -49,17 +51,30 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
                     "dark_mode": True,
                     "priority": ["Game A", "Game B"],
                     "exclude": ["Game C"],
-                    "priority_mode": PriorityMode.ENDING_SOONEST.value,
+                    "game_selection": GameSelection.ALL_EXCEPT_EXCLUDED.value,
+                    "campaign_order": CampaignOrder.LOW_AVAILABILITY.value,
                     "claim_notifications": False,
                 }
             )
             self.assertTrue(snapshot["dark_mode"])
             self.assertEqual(snapshot["priority"], ["Game A", "Game B"])
             self.assertEqual(snapshot["exclude"], ["Game C"])
-            self.assertEqual(
-                snapshot["priority_mode"], PriorityMode.ENDING_SOONEST.value
-            )
+            self.assertEqual(snapshot["game_selection"], "all_except_excluded")
+            self.assertEqual(snapshot["campaign_order"], "low_availability")
             self.assertFalse(snapshot["claim_notifications"])
+            self.assertIs(settings.campaign_order, CampaignOrder.LOW_AVAILABILITY)
+
+            # "As listed" has no list to follow when mining all games
+            snapshot = gui.update_settings({"campaign_order": "as_listed"})
+            self.assertEqual(snapshot["campaign_order"], "ending_soonest")
+            snapshot = gui.update_settings(
+                {"game_selection": "selected", "campaign_order": "as_listed"}
+            )
+            self.assertEqual(snapshot["game_selection"], "selected")
+            self.assertEqual(snapshot["campaign_order"], "as_listed")
+            # enum names are accepted, too
+            snapshot = gui.update_settings({"campaign_order": "ENDING_SOONEST"})
+            self.assertEqual(snapshot["campaign_order"], "ending_soonest")
         finally:
             await gui.stop_server()
             gui.close_window()

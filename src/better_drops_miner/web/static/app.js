@@ -199,7 +199,6 @@
     setText("refresh-inventory-btn", label("gui", "inventory", "filter", "refresh"));
 
     setText("lbl-settings-general", label("gui", "settings", "general", "name"));
-    setText("lbl-setting-priority-mode", label("gui", "settings", "general", "priority_mode"));
     setText("lbl-setting-dark-mode", label("gui", "settings", "general", "dark_mode"));
     setText("lbl-setting-proxy", label("gui", "settings", "general", "proxy"));
     setText("lbl-settings-advanced", label("gui", "settings", "advanced", "name"));
@@ -478,16 +477,34 @@
     }
   }
 
+  function foldName(name) {
+    return String(name || "").trim().toLowerCase();
+  }
+
+  // Mirrors selection.GameRules: in "selected" mode only the games on the
+  // Priority list are mined; in "all_except_excluded" mode every game but
+  // the ones on the Exclude list.
+  function gameRules() {
+    const settings = state.settings || {};
+    const whitelist = settings.game_selection !== "all_except_excluded";
+    const selected = new Set((settings.priority || []).map(foldName));
+    const excluded = new Set((settings.exclude || []).map(foldName));
+    return {
+      whitelist,
+      allows(name) {
+        const game = foldName(name);
+        return whitelist ? selected.has(game) : !excluded.has(game);
+      },
+    };
+  }
+
   function renderInventory() {
     const container = $("inventory-list");
     container.replaceChildren();
     if (!state.settings) return;
 
     const filters = state.filters;
-    const settings = state.settings;
-    const priorityOnly = settings.priority_mode_name === "PRIORITY_ONLY";
-    const exclude = new Set(settings.exclude || []);
-    const priority = new Set(settings.priority || []);
+    const rules = gameRules();
 
     const visible = (state.inventory || []).filter((campaign) => {
       const gameName = campaign.game && campaign.game.name;
@@ -502,15 +519,7 @@
       ) {
         return false;
       }
-      if (
-        !(
-          filters.excluded ||
-          (!exclude.has(gameName) && !priorityOnly) ||
-          priority.has(gameName)
-        )
-      ) {
-        return false;
-      }
+      if (!(filters.excluded || rules.allows(gameName))) return false;
       if (!(filters.finished || !campaign.finished)) return false;
       return true;
     });
@@ -641,14 +650,10 @@
     }
     languageSelect.value = settings.language || "English";
 
-    const modeSelect = $("setting-priority-mode");
-    const modes = settings.priority_modes || [];
-    modeSelect.replaceChildren(
-      ...modes.map((mode) =>
-        h("option", { value: String(mode.value), text: mode.label })
-      )
-    );
-    modeSelect.value = String(settings.priority_mode);
+    fillSelect($("setting-game-selection"), settings.game_selections, settings.game_selection);
+    fillSelect($("setting-campaign-order"), settings.campaign_orders, settings.campaign_order);
+    const asListed = $("setting-campaign-order").querySelector('option[value="as_listed"]');
+    if (asListed) asListed.disabled = settings.game_selection === "all_except_excluded";
 
     $("setting-dark-mode").checked = Boolean(settings.dark_mode);
     setInputIfNotFocused("setting-proxy", settings.proxy || "");
@@ -666,6 +671,18 @@
     // Priority list
     renderPriorityList();
     renderExcludeList();
+  }
+
+  function fillSelect(select, options, value) {
+    const items = options || [];
+    const signature = items.map((o) => `${o.value}=${o.label}`).join("|");
+    if (select.dataset.signature !== signature) {
+      select.replaceChildren(
+        ...items.map((o) => h("option", { value: String(o.value), text: o.label }))
+      );
+      select.dataset.signature = signature;
+    }
+    select.value = String(value);
   }
 
   function renderPriorityList() {
@@ -899,7 +916,9 @@
     state.logs = data.logs || [];
 
     if (!state.filterInitialized && data.settings) {
-      state.filters.not_linked = data.settings.priority_mode_name === "PRIORITY_ONLY";
+      // In "selected games" mode the user picked the games, so show their
+      // campaigns even when the account is not linked yet.
+      state.filters.not_linked = data.settings.game_selection !== "all_except_excluded";
       state.filters.upcoming = true;
       state.filters.expired = false;
       state.filters.excluded = false;
@@ -981,13 +1000,15 @@
       if (!snapshot) event.target.value = oldValue;
     });
 
-    $("setting-priority-mode").addEventListener("change", async (event) => {
-      const value = Number(event.target.value);
-      const snapshot = await updateSettings({ priority_mode: value });
-      if (!snapshot) {
-        event.target.value = String(state.settings.priority_mode);
-      }
-    });
+    for (const [id, key] of [
+      ["setting-game-selection", "game_selection"],
+      ["setting-campaign-order", "campaign_order"],
+    ]) {
+      $(id).addEventListener("change", async (event) => {
+        const snapshot = await updateSettings({ [key]: event.target.value });
+        if (!snapshot) event.target.value = String(state.settings[key]);
+      });
+    }
 
     $("setting-dark-mode").addEventListener("change", async (event) => {
       const value = event.target.checked;

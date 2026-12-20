@@ -6,8 +6,13 @@ import unittest
 
 from tests import _bootstrap  # noqa: F401
 
-from better_drops_miner.constants import SETTINGS_PATH
-from better_drops_miner.settings import Settings
+from better_drops_miner.constants import (
+    SETTINGS_PATH,
+    CampaignOrder,
+    GameSelection,
+)
+from better_drops_miner.selection import GameRules
+from better_drops_miner.settings import Settings, default_settings
 
 
 class MigrationTests(unittest.TestCase):
@@ -25,6 +30,31 @@ class MigrationTests(unittest.TestCase):
         SETTINGS_PATH.write_text(json.dumps(content), encoding="utf8")
         return Settings(types.SimpleNamespace())
 
+    def test_priority_modes(self) -> None:
+        cases = {
+            0: (GameSelection.SELECTED, CampaignOrder.AS_LISTED),
+            1: (GameSelection.ALL_EXCEPT_EXCLUDED, CampaignOrder.ENDING_SOONEST),
+            2: (GameSelection.ALL_EXCEPT_EXCLUDED, CampaignOrder.LOW_AVAILABILITY),
+        }
+        for value, expected in cases.items():
+            with self.subTest(priority_mode=value):
+                settings = self._load(
+                    {"priority_mode": {"__type": "PriorityMode", "data": value}}
+                )
+                self.assertEqual((settings.game_selection, settings.campaign_order), expected)
+                # the migrated file is written back without the old key
+                settings.save()
+                saved = json.loads(SETTINGS_PATH.read_text(encoding="utf8"))
+                self.assertNotIn("priority_mode", saved)
+                self.assertEqual(
+                    self._load(saved).game_selection, expected[0]
+                )
+
+    def test_unknown_priority_mode(self) -> None:
+        settings = self._load({"priority_mode": {"__type": "PriorityMode", "data": 99}})
+        self.assertIs(settings.game_selection, default_settings["game_selection"])
+        self.assertIs(settings.campaign_order, default_settings["campaign_order"])
+
     def test_tray_settings(self) -> None:
         settings = self._load({"tray_notifications": False, "autostart_tray": True})
         self.assertFalse(settings.claim_notifications)
@@ -33,6 +63,62 @@ class MigrationTests(unittest.TestCase):
         self.assertNotIn("tray_notifications", saved)
         self.assertNotIn("autostart_tray", saved)
         self.assertFalse(saved["claim_notifications"])
+
+    def test_new_settings_win(self) -> None:
+        settings = self._load(
+            {
+                "priority_mode": {"__type": "PriorityMode", "data": 1},
+                "game_selection": {"__type": "GameSelection", "data": "selected"},
+                "campaign_order": {"__type": "CampaignOrder", "data": "as_listed"},
+            }
+        )
+        self.assertIs(settings.game_selection, GameSelection.SELECTED)
+        self.assertIs(settings.campaign_order, CampaignOrder.AS_LISTED)
+
+    def test_unknown_enum_value_falls_back(self) -> None:
+        settings = self._load(
+            {"campaign_order": {"__type": "CampaignOrder", "data": "random"}}
+        )
+        self.assertIs(settings.campaign_order, default_settings["campaign_order"])
+
+
+class GameRulesTests(unittest.TestCase):
+    def rules(self, selection: GameSelection, order: CampaignOrder) -> GameRules:
+        settings = types.SimpleNamespace(
+            game_selection=selection,
+            campaign_order=order,
+            priority=["Game B", "game a"],
+            exclude={"GAME C"},
+        )
+        return GameRules(settings)  # type: ignore[arg-type]
+
+    def test_selected_games_only(self) -> None:
+        rules = self.rules(GameSelection.SELECTED, CampaignOrder.AS_LISTED)
+        self.assertTrue(rules.allows("Game A"))
+        self.assertTrue(rules.allows(" game b "))
+        self.assertFalse(rules.allows("Game D"))
+        # the exclude list is not used in this mode
+        self.assertFalse(rules.allows("Game C"))
+        self.assertLess(rules.sort_key("Game B", None), rules.sort_key("Game A", None))
+
+    def test_all_except_excluded(self) -> None:
+        rules = self.rules(GameSelection.ALL_EXCEPT_EXCLUDED, CampaignOrder.AS_LISTED)
+        self.assertTrue(rules.allows("Game D"))
+        self.assertFalse(rules.allows("game c"))
+        # "As listed" falls back to the end time: there is no list to follow
+        self.assertIs(rules.order, CampaignOrder.ENDING_SOONEST)
+
+    def test_orders(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        soon = datetime.now(timezone.utc) + timedelta(hours=1)
+        late = soon + timedelta(days=1)
+        rules = self.rules(GameSelection.SELECTED, CampaignOrder.ENDING_SOONEST)
+        self.assertLess(rules.sort_key("Game A", soon), rules.sort_key("Game B", late))
+        rules = self.rules(GameSelection.SELECTED, CampaignOrder.LOW_AVAILABILITY)
+        self.assertLess(
+            rules.sort_key("Game B", late, 0.5), rules.sort_key("Game A", soon, 2.0)
+        )
 
 
 if __name__ == "__main__":
