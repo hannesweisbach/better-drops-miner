@@ -25,7 +25,7 @@ from .constants import (
     State,
     WEB_DIR,
 )
-from .exceptions import ExitRequest, MinerException
+from .exceptions import ExitRequest
 from .kick import KickApiError, import_session_token_from_browsers
 from .translate import _
 from .utils import task_wrapper

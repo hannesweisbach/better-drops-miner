@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, Sequence
 from .version import __version__
 
 if TYPE_CHECKING:
-    from _typeshed import SupportsWrite
-
     from .settings import Settings
 
 
