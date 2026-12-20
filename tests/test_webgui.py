@@ -169,6 +169,28 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
                     base + "/api/channels/select", json={"channel_id": "missing"}
                 ) as response:
                     self.assertEqual(response.status, 404)
+
+                # cross-site POSTs are refused before they reach a handler
+                async with session.post(
+                    base + "/api/close", headers={"Origin": "https://evil.example"}
+                ) as response:
+                    self.assertEqual(response.status, 403)
+                self.assertFalse(gui.close_requested)
+                async with session.post(
+                    base + "/api/settings",
+                    json={"dark_mode": False},
+                    headers={"Origin": "null"},
+                ) as response:
+                    self.assertEqual(response.status, 403)
+                self.assertTrue(settings.dark_mode)
+                # the UI's own same-origin requests still work
+                async with session.post(
+                    base + "/api/settings",
+                    json={"dark_mode": False},
+                    headers={"Origin": base},
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                self.assertFalse(settings.dark_mode)
         finally:
             await gui.stop_server()
             gui.close_window()

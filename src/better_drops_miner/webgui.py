@@ -1560,7 +1560,18 @@ class HeadlessGUI:
                 response.headers["Cache-Control"] = "no-store"
             return response
 
-        app = web.Application(middlewares=[_no_cache_static])
+        @web.middleware
+        async def _same_origin_only(request: web.Request, handler: Any) -> web.StreamResponse:
+            # Browsers attach Origin to cross-site POSTs. Without this check any
+            # page the user visits could e.g. POST /api/close or /api/invalidate
+            # (no body, so no CORS preflight). Non-browser clients send no Origin.
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                origin = request.headers.get("Origin")
+                if origin is not None and not self._same_origin(origin, request.host):
+                    return _json_response({"error": "Cross-origin request refused."}, 403)
+            return await handler(request)
+
+        app = web.Application(middlewares=[_same_origin_only, _no_cache_static])
         app.router.add_get("/", self._handle_index)
         app.router.add_get("/api/state", self._handle_state)
         app.router.add_get("/api/events", self._handle_events)
@@ -1614,6 +1625,20 @@ class HeadlessGUI:
                 self._server_error = self._server_error or RuntimeError(
                     "Web server stopped before starting"
                 )
+
+    @staticmethod
+    def _same_origin(origin: str, host: str) -> bool:
+        try:
+            origin_url = URL(origin)
+            host_url = URL(f"{origin_url.scheme or 'http'}://{host}")
+        except (ValueError, TypeError):
+            return False
+        if origin_url.host is None or host_url.host is None:
+            return False
+        return (
+            origin_url.host.lower() == host_url.host.lower()
+            and origin_url.port == host_url.port
+        )
 
     @staticmethod
     async def _read_json(request: web.Request) -> dict[str, Any]:
