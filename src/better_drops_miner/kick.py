@@ -16,6 +16,7 @@ from yarl import URL
 
 from .constants import CALL
 from .selection import GameRules
+from .translate import _
 from .utils import timestamp
 
 if TYPE_CHECKING:
@@ -115,13 +116,22 @@ class KickCampaign:
         )
 
     def finished(self, progress: "KickProgress | None") -> bool:
+        # Earned (100%) counts as finished for mining purposes even before
+        # the reward is claimed; the miner claims rewards as they complete.
         if progress is None:
             return False
         if progress.status == "claimed":
             return True
-        if progress.rewards and all(r.claimed for r in progress.rewards.values()):
-            return True
-        return bool(self.rewards) and all(r.claimed for r in self.rewards)
+        if self.rewards:
+            entries = [progress.rewards.get(reward.id) for reward in self.rewards]
+            return all(
+                entry is not None and (entry.claimed or entry.progress >= 1.0)
+                for entry in entries
+            )
+        entries = list(progress.rewards.values())
+        return bool(entries) and all(
+            entry.claimed or entry.progress >= 1.0 for entry in entries
+        )
 
     def availability(self, progress: "KickProgress | None") -> float:
         """Spare time per remaining minute of watching; lower is more urgent."""
@@ -179,6 +189,7 @@ class KickProgressReward:
     progress: float = 0.0
     claimed: bool = False
     required_units: int = 0
+    claim_id: str | None = None
 
 
 @dataclass
@@ -187,6 +198,7 @@ class KickProgress:
     status: str = "not_started"
     progress_units: int = 0
     rewards: dict[str, KickProgressReward] = field(default_factory=dict)
+    linked: bool | None = None
 
 
 @dataclass
@@ -283,12 +295,15 @@ def parse_progress(payload: Any) -> dict[str, KickProgress]:
                     progress=float(reward.get("progress") or 0.0),
                     claimed=bool(reward.get("claimed")),
                     required_units=int(reward.get("required_units") or 0),
+                    claim_id=str(reward["claim_id"]) if reward.get("claim_id") else None,
                 )
+        linked = item.get("user_app_connected")
         result[str(item["id"])] = KickProgress(
             campaign_id=str(item["id"]),
             status=str(item.get("status") or "not_started"),
             progress_units=int(item.get("progress_units") or 0),
             rewards=rewards,
+            linked=linked if isinstance(linked, bool) else None,
         )
     return result
 
@@ -422,6 +437,24 @@ class KickApi:
         return parse_progress(
             await self._get_json(f"{KICK_API_BASE}/drops/progress", authenticated=True)
         )
+
+    async def claim_reward(
+        self, campaign_id: str, reward_id: str, claim_id: str | None = None
+    ) -> None:
+        body: dict[str, Any] = {"campaign_id": campaign_id, "reward_id": reward_id}
+        if claim_id:
+            body["claim_id"] = claim_id
+        session = await self._get_session()
+        async with session.post(
+            f"{KICK_API_BASE}/drops/claim",
+            headers=self._headers(authenticated=True),
+            json=body,
+        ) as response:
+            if response.status >= 400:
+                detail = (await response.text())[:200]
+                raise KickApiError(
+                    f"Kick claim returned HTTP {response.status}: {detail}"
+                )
 
     async def channel_status(self, slug: str) -> KickChannelStatus | None:
         try:
@@ -722,6 +755,9 @@ class KickMiner:
         self._current_channel: str | None = None
         self._watching_since: float | None = None
         self._progress_warned = False
+        # reward_id -> earliest retry time for claims (avoids hammering the
+        # claim endpoint when e.g. the game account isn't linked yet)
+        self._claim_retry_at: dict[str, float] = {}
 
     # -- settings access ----------------------------------------------------
     def _token(self) -> str:
@@ -798,6 +834,57 @@ class KickMiner:
         self._wake.clear()
         return True
 
+    async def _claim_completed(self, progress: dict[str, KickProgress]) -> bool:
+        """Claim every reward at 100% that isn't claimed yet."""
+        claimed_any = False
+        campaigns = {campaign.id: campaign for campaign in self._campaigns}
+        for campaign_id, entry in progress.items():
+            campaign = campaigns.get(campaign_id)
+            for reward in entry.rewards.values():
+                if reward.claimed or reward.progress < 1.0:
+                    continue
+                if time.time() < self._claim_retry_at.get(reward.id, 0.0):
+                    continue
+                name = reward.id
+                if campaign is not None:
+                    name = next(
+                        (r.name for r in campaign.rewards if r.id == reward.id), name
+                    )
+                try:
+                    await self._api.claim_reward(
+                        campaign_id, reward.id, reward.claim_id
+                    )
+                except KickApiError as exc:
+                    text = str(exc).lower()
+                    if "http 400" in text or "connect" in text or "invalid_claim" in text:
+                        self._claim_retry_at[reward.id] = time.time() + 1800
+                        hint = (
+                            "account not linked?"
+                            if entry.linked is False
+                            else "see the campaign's connect/link page"
+                        )
+                        self._twitch.print(
+                            f"Kick: cannot claim {name} ({hint}): {exc}"
+                        )
+                    else:
+                        self._claim_retry_at[reward.id] = time.time() + 600
+                        self._twitch.print(f"Kick: claim of {name} failed: {exc}")
+                    continue
+                except Exception as exc:
+                    self._claim_retry_at[reward.id] = time.time() + 600
+                    self._twitch.print(f"Kick: claim of {name} failed: {exc}")
+                    continue
+                self._claim_retry_at[reward.id] = time.time() + 600
+                claimed_any = True
+                self._twitch.print(f"Kick: claimed drop {name}")
+                with suppress(Exception):
+                    game = campaign.category_name if campaign is not None else ""
+                    self._twitch.gui.tray.notify(
+                        f"{game}\n{name}" if game else name,
+                        _("gui", "tray", "notification_title"),
+                    )
+        return claimed_any
+
     async def _fetch_progress(self) -> dict[str, KickProgress]:
         try:
             progress = await self._api.fetch_progress()
@@ -808,6 +895,10 @@ class KickMiner:
             return self._progress
         self._progress_warned = False
         self._progress = progress
+        if await self._claim_completed(progress):
+            with suppress(Exception):
+                self._progress = await self._api.fetch_progress()
+                progress = self._progress
         return progress
 
     def _rules(self) -> GameRules:
