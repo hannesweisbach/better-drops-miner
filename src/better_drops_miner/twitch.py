@@ -957,7 +957,15 @@ class Twitch:
                 continue
             # logger.log(CALL, f"Sending watch payload to: {channel.name}")
             last_sent: float = time()
-            succeeded: bool = await channel.send_watch()
+            try:
+                succeeded: bool = await channel.send_watch()
+            except ExitRequest:
+                raise
+            except Exception:
+                # This is a critical task: one malformed playlist or GQL response
+                # must not terminate the whole miner. Log it and retry next interval.
+                logger.exception(f"Watch request errored for channel: {channel.name}")
+                succeeded = False
             if not succeeded:
                 logger.log(CALL, f"Watch requested failed for channel: {channel.name}")
             # wait ~15 seconds for a progress update
@@ -987,10 +995,15 @@ class Twitch:
                     )
                 except (GQLException, KeyError, TypeError):
                     drop_data = None
-                if drop_data is not None:
-                    gql_drop: TimedDrop | None = self._drops.get(drop_data["dropID"])
-                    if gql_drop is not None and gql_drop.can_earn(channel):
-                        gql_drop.update_minutes(drop_data["currentMinutesWatched"])
+                if isinstance(drop_data, dict):
+                    gql_drop: TimedDrop | None = self._drops.get(drop_data.get("dropID") or "")
+                    current_minutes = drop_data.get("currentMinutesWatched")
+                    if (
+                        gql_drop is not None
+                        and isinstance(current_minutes, int)
+                        and gql_drop.can_earn(channel)
+                    ):
+                        gql_drop.update_minutes(current_minutes)
                         drop_text: str = (
                             f"{gql_drop.name} ({gql_drop.campaign.game}, "
                             f"{gql_drop.current_minutes}/{gql_drop.required_minutes})"
@@ -1259,7 +1272,7 @@ class Twitch:
                         current_user_data.get("dropCurrentSession")
                         if isinstance(current_user_data, dict) else None
                     )
-                    if drop_data is None or drop_data["dropID"] != drop.id:
+                    if not isinstance(drop_data, dict) or drop_data.get("dropID") != drop.id:
                         break
                     await asyncio.sleep(2)
             if campaign.can_earn(watching_channel):
@@ -1322,8 +1335,8 @@ class Twitch:
             ):
                 raise RequestInvalid()
             attempt_start = time()
+            response: aiohttp.ClientResponse | None = None
             try:
-                response: aiohttp.ClientResponse | None = None
                 response = await self.gui.coro_unless_closed(
                     session.request(method, url, **kwargs)
                 )
@@ -1331,10 +1344,9 @@ class Twitch:
                 logger.debug(f"Response: {response.status}: {response}")
                 if response.status < 500:
                     # pre-read the response to avoid getting errors outside of the context manager
-                    raw_response = await response.read()  # noqa
+                    await response.read()
                     self._note_request_success(time() - attempt_start)
-                    yield response
-                    return
+                    break
                 self.print(_("error", "site_down").format(seconds=round(delay)))
             except aiohttp.ClientConnectorCertificateError:
                 # for a case where SSL verification fails
@@ -1349,11 +1361,23 @@ class Twitch:
                     self.print(
                         _("error", "no_connection").format(seconds=round(delay), url=str(url))
                     )
-            finally:
+            except BaseException:
                 if response is not None:
                     response.release()
+                raise
+            if response is not None:
+                response.release()
+                response = None
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.gui.wait_until_closed(), timeout=delay)
+        # NOTE: Yield outside of the retry handlers above, so that exceptions raised
+        # by the caller's 'async with' body propagate instead of triggering a retry
+        # (which would make this generator yield twice).
+        assert response is not None
+        try:
+            yield response
+        finally:
+            response.release()
 
     @overload
     async def gql_request(self, ops: GQLOperation) -> JsonType:
@@ -1576,7 +1600,10 @@ class Twitch:
                             self_data["dropInstanceID"] = "..."
                 json.dump(dump_data, file, indent=4, sort_keys=True)
                 file.write("\n\n")  # add 2x new line spacer
-                json.dump(inventory["gameEventDrops"], file, indent=4, sort_keys=True, default=str)
+                json.dump(
+                    inventory.get("gameEventDrops") or [],
+                    file, indent=4, sort_keys=True, default=str,
+                )
 
         # use the merged data to create campaign objects
         campaigns: list[DropsCampaign] = [

@@ -388,8 +388,10 @@ class Channel:
             except MinerException:
                 logger.log(CALL, f"AvailableDrops GQL call failed for channel: {self._login}")
             else:
+                data = available_drops_campaigns.get("data") or {}
+                channel_info = data.get("channel") or {}
                 stream.drops_enabled = self._check_drops_enabled(
-                    available_drops_campaigns["data"]["channel"]["viewerDropCampaigns"] or []
+                    channel_info.get("viewerDropCampaigns") or []
                 )
         return stream
 
@@ -529,17 +531,16 @@ class Channel:
         if not chunks_list:
             self._stream.reset_stream_url()
             return False
-        for stream_chunk_url in chunks_list:
-            # sending a HEAD request is enough to advance the drops,
-            # without downloading the actual stream data
-            try:
-                async with self._twitch.request("HEAD", stream_chunk_url) as head_response:
-                    if head_response.status != 200:
-                        self._stream.reset_stream_url()
-                        return False
-            except Exception:
-                self._stream.reset_stream_url()
-                raise
+        # sending a HEAD request for the newest chunk is enough to advance the drops,
+        # without downloading the actual stream data
+        try:
+            async with self._twitch.request("HEAD", chunks_list[-1]) as head_response:
+                if head_response.status != 200:
+                    self._stream.reset_stream_url()
+                    return False
+        except Exception:
+            self._stream.reset_stream_url()
+            raise
         return True
 
     async def _send_watch_spade(self) -> bool:

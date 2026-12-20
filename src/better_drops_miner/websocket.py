@@ -61,6 +61,8 @@ class Websocket:
         # main task, responsible for receiving messages, sending them, and websocket ping
         self._handle_task: asyncio.Task[None] | None = None
         self._stop_tasks: set[asyncio.Task[Any]] = set()
+        # strong references to in-flight topic handlers, so they can't be GC'd mid-run
+        self._message_tasks: set[asyncio.Task[Any]] = set()
         # topics stuff
         self.topics: dict[str, WebsocketTopic] = {}
         self._submitted: set[WebsocketTopic] = set()
@@ -339,7 +341,10 @@ class Websocket:
                 )
                 return
             # use a task to not block the websocket
-            asyncio.create_task(topic(payload))
+            # NOTE: the event loop only keeps weak references to tasks
+            task = asyncio.create_task(topic(payload))
+            self._message_tasks.add(task)
+            task.add_done_callback(self._message_tasks.discard)
 
     async def _handle_recv(self):
         """
