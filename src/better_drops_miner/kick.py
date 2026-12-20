@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import math
+import threading
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -345,9 +346,15 @@ def parse_livestreams(payload: Any) -> list[KickStreamCandidate]:
 class KickApi:
     """Direct Kick API client (campaigns, progress, channel/category lookup)."""
 
-    def __init__(self, token_supplier: Callable[[], str]):
+    def __init__(
+        self,
+        token_supplier: Callable[[], str],
+        proxy_supplier: Callable[[], Any] | None = None,
+    ):
         self._token_supplier = token_supplier
+        self._proxy_supplier = proxy_supplier
         self._session: aiohttp.ClientSession | None = None
+        self._session_proxy: str | None = None
 
     def _headers(
         self, *, authenticated: bool = False, extra: dict[str, str] | None = None
@@ -367,10 +374,28 @@ class KickApi:
             headers.update(extra)
         return headers
 
+    def current_proxy(self) -> str | None:
+        if self._proxy_supplier is None:
+            return None
+        try:
+            value = self._proxy_supplier()
+        except Exception:
+            return None
+        return str(value) if value else None
+
     async def _get_session(self) -> aiohttp.ClientSession:
-        if self._session is None or self._session.closed:
+        proxy = self.current_proxy()
+        if (
+            self._session is None
+            or self._session.closed
+            or proxy != self._session_proxy
+        ):
+            if self._session is not None and not self._session.closed:
+                await self._session.close()
+            self._session_proxy = proxy
             self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=15)
+                timeout=aiohttp.ClientTimeout(total=15),
+                proxy=proxy,
             )
         return self._session
 
@@ -458,18 +483,43 @@ def import_session_token_from_browsers() -> str:
         import browser_cookie3 as bc3
     except ImportError as exc:
         raise KickApiError(
-            "Automatic import needs browser-cookie3: pip install '.[kick]' "
-            "(or paste the token manually)"
+            "browser-cookie3 is not installed; reinstall the package "
+            "(pip install .) or paste the token manually"
         ) from exc
     from urllib.parse import unquote
 
+    loader_errors: list[str] = []
+
+    def load_with_timeout(loader: Any, timeout: float) -> Any:
+        # Some loaders can block forever waiting on a keyring/D-Bus reply
+        # (e.g. browser-cookie3's KDE-wallet fallback via jeepney has no
+        # timeout). Run each loader in a daemon thread and abandon it if
+        # it overruns; a stuck thread here is harmless and rare.
+        box: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                box["jar"] = loader(domain_name="kick.com")
+            except Exception as exc:
+                box["error"] = str(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(timeout)
+        if thread.is_alive():
+            return None, "timed out"
+        if "error" in box:
+            return None, box["error"]
+        return box.get("jar"), None
+
+    deadline = time.monotonic() + 25
     for name in (
         "firefox",
-        "librewolf",
+        "brave",
         "chrome",
         "chromium",
         "edge",
-        "brave",
+        "librewolf",
         "vivaldi",
         "opera",
         "opera_gx",
@@ -478,17 +528,24 @@ def import_session_token_from_browsers() -> str:
         loader = getattr(bc3, name, None)
         if loader is None:
             continue
-        try:
-            jar = loader(domain_name="kick.com")
-        except Exception:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            loader_errors.append("overall import deadline exceeded")
+            break
+        jar, error = load_with_timeout(loader, min(8.0, remaining))
+        if error is not None:
+            loader_errors.append(f"{name}: {error}")
             continue
-        for cookie in jar:
+        for cookie in jar or []:
             if cookie.name == "session_token" and cookie.value:
                 return unquote(str(cookie.value).strip())
-    raise KickApiError(
+    message = (
         "No Kick session_token cookie found in Firefox/Chrome/Chromium/Edge/Brave. "
         "Log in at kick.com in a browser first, or paste the token manually."
     )
+    if loader_errors:
+        message += f" (browser import problem: {loader_errors[0][:160]})"
+    raise KickApiError(message)
 
 
 class KickViewerWatcher:
@@ -586,6 +643,7 @@ class KickViewerWatcher:
                 async with session.ws_connect(
                     url,
                     headers={"Origin": "https://kick.com", "User-Agent": USER_AGENT},
+                    proxy=self._api.current_proxy(),
                 ) as ws:
                     self._ws = ws
                     self.connected = True
@@ -649,7 +707,10 @@ class KickMiner:
 
     def __init__(self, twitch: "Twitch"):
         self._twitch = twitch
-        self._api = KickApi(lambda: self._token())
+        self._api = KickApi(
+            lambda: self._token(),
+            lambda: self._twitch.settings.proxy,
+        )
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
         self._watcher: KickViewerWatcher | None = None
@@ -706,10 +767,10 @@ class KickMiner:
             "current_campaign_id": self._current_campaign_id,
             "current_channel": self._current_channel,
             "watching_since": self._watching_since,
+            # All campaigns; the UI filters (like the Twitch inventory tab).
             "campaigns": [
                 campaign.to_snapshot(self._progress.get(campaign.id))
                 for campaign in self._campaigns
-                if campaign.ends_at is None or campaign.ends_at > datetime.now(timezone.utc)
             ],
         }
 
@@ -924,6 +985,7 @@ class KickMiner:
         livestream_id: Any,
         vod_id: Any,
     ) -> None:
+        proxy_at_start = str(self._twitch.settings.proxy or "")
         watcher = KickViewerWatcher(self._api, candidate.slug, channel_id, livestream_id, vod_id)
         self._watcher = watcher
         self._set_status(f"Connecting viewer websocket for {candidate.slug}…")
@@ -964,6 +1026,8 @@ class KickMiner:
                 await self._sleep(POLL_INTERVAL)
                 if not self._enabled() or not self._token():
                     break
+                if str(self._twitch.settings.proxy or "") != proxy_at_start:
+                    break  # reconnect over the new proxy on the next cycle
                 if watcher.error is not None and (
                     watcher.task is not None and watcher.task.done()
                 ):

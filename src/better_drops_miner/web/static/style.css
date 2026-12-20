@@ -186,6 +186,17 @@ a { color: var(--accent); }
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
+.overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.platform-tile {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.platform-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.platform-name { font-weight: 700; }
+.platform-status { font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .overview-grid { grid-template-columns: 1fr; } }
 .status-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .status-icon {
   display: grid;

@@ -25,7 +25,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Main navigation">
     <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="main" id="tab-main-btn">Main</button>
-    <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tab-inventory-btn">Inventory</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tab-inventory-btn">Twitch</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="kick" id="tab-kick-btn">Kick</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-settings-btn">Settings</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="help" id="tab-help-btn">Help</button>
@@ -157,20 +157,6 @@
         </div>
 
         <div class="main-col side-col">
-          <!-- Kick overview -->
-          <section class="card">
-            <div class="card-head">
-              <h2 class="card-title">Kick</h2>
-              <span class="pill" id="overview-kick-pill">—</span>
-            </div>
-            <div id="overview-kick-status">Disabled</div>
-            <div class="muted small" id="overview-kick-detail">Not watching</div>
-            <div class="list-actions">
-              <button class="btn btn-small" type="button" data-goto-tab="kick">Open Kick tab</button>
-              <button class="btn btn-small" type="button" data-goto-tab="settings">Connections in Settings</button>
-            </div>
-          </section>
-
           <!-- Websocket status -->
           <section class="card">
             <div class="card-head">
@@ -227,6 +213,18 @@
         </div>
       </div>
 
+      <div class="card filter-card">
+        <div class="filter-head">
+          <h2 class="card-title" id="lbl-kick-filter-name">Filter</h2>
+        </div>
+        <div class="filter-options">
+          <label class="check"><input type="checkbox" id="kick-filter-upcoming" checked> <span>Upcoming</span></label>
+          <label class="check"><input type="checkbox" id="kick-filter-expired"> <span>Expired</span></label>
+          <label class="check"><input type="checkbox" id="kick-filter-excluded"> <span>Excluded</span></label>
+          <label class="check"><input type="checkbox" id="kick-filter-finished"> <span>Finished</span></label>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-head">
           <h2 class="card-title">Kick campaigns</h2>
@@ -247,7 +245,7 @@
             </div>
 
             <div class="card-head">
-              <h3 class="card-title" id="lbl-login-name">Login Form</h3>
+              <h3 class="card-title" id="lbl-login-name">Twitch login</h3>
               <span class="pill" id="login-phase-pill">—</span>
             </div>
             <div class="form-grid">
@@ -358,6 +356,7 @@
               <strong id="lbl-advanced-warning">Warning!</strong>
               <span id="lbl-advanced-warning-text">Badges and emotes: campaigns with badge or emote rewards are treated as eligible even when your account is not linked, and only partially supported — mixed campaigns can waste time on drops that cannot be earned. Available drops check: makes an extra Twitch request per channel; if it returns nothing, the channel is marked as having no drops and may never be watched.</span>
             </div>
+            <p class="muted small">These options apply to Twitch only; Kick is unaffected.</p>
             <div class="form-grid">
               <label for="setting-enable-badges-emotes" class="form-label" id="lbl-setting-badges">Enable partial support for badges and emotes</label>
               <label class="switch"><input type="checkbox" id="setting-enable-badges-emotes"><span class="slider"></span></label>
@@ -437,8 +436,10 @@
           <div class="card-head">
             <h2 class="card-title" id="lbl-help-invalidate">Invalidate</h2>
           </div>
-          <p class="help-text" id="lbl-help-invalidate-text">Invalidate the authentication token (log out):</p>
-          <button id="help-invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate</button>
+          <p class="help-text"><strong>Twitch:</strong> <span id="lbl-help-invalidate-text">Invalidate the authentication token (log out):</span></p>
+          <button id="help-invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate Twitch token</button>
+          <p class="help-text"><strong>Kick:</strong> clear the saved session token (the miner will stop watching Kick until a new one is saved in Settings → Connections):</p>
+          <button id="help-kick-clear-btn" class="btn btn-danger-outline" type="button" disabled>Clear Kick token</button>
         </section>
       </div>
     </section>

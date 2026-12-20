@@ -22,6 +22,12 @@
       excluded: false,
       finished: false,
     },
+    kickFilters: {
+      upcoming: true,
+      expired: false,
+      excluded: false,
+      finished: false,
+    },
     prioritySelected: null,
     excludeSelected: null,
     eventSource: null,
@@ -166,7 +172,7 @@
       if (userIdLabel) setText("lbl-login-userid", userIdLabel);
     }
     setText("tab-main-btn", label("gui", "tabs", "main"));
-    setText("tab-inventory-btn", label("gui", "tabs", "inventory"));
+    // Tab buttons for the platforms are proper nouns ("Twitch", "Kick").
     setText("tab-settings-btn", label("gui", "tabs", "settings"));
     setText("tab-help-btn", label("gui", "tabs", "help"));
 
@@ -185,7 +191,7 @@
     setText("th-viewers", label("gui", "channels", "headings", "viewers"));
     setText("lbl-output-name", label("gui", "output"));
     setText("lbl-websockets-name", label("gui", "websocket", "name"));
-    setText("lbl-login-name", label("gui", "login", "name"));
+    // The Twitch login heading mirrors "Kick login" and stays untranslated.
     setText("lbl-login-username", label("gui", "login", "username"));
     setText("lbl-login-password", label("gui", "login", "password"));
     setText("lbl-login-token", label("gui", "login", "twofa_code"));
@@ -278,6 +284,7 @@
         fatalBox.classList.add("hidden");
       }
     }
+    renderOverview();
   }
 
   function renderProgress() {
@@ -293,6 +300,7 @@
       $("progress-drop-pct").textContent = p?.drop?.percentage || "-%";
       $("progress-drop-remaining").textContent = p?.drop?.remaining_text || "—";
       $("progress-drop-bar").style.width = "0%";
+      renderOverview();
       return;
     }
     $("progress-game").textContent = p.campaign.game;
@@ -305,6 +313,7 @@
     $("progress-drop-pct").textContent = p.drop.percentage;
     $("progress-drop-remaining").textContent = p.drop.remaining_text;
     $("progress-drop-bar").style.width = `${clamp(p.drop.progress * 100, 0, 100)}%`;
+    renderOverview();
   }
 
   function renderLogin() {
@@ -629,6 +638,49 @@
     }
   }
 
+  function renderOverview() {
+    // Twitch tile (Main-page platform overview).
+    const twitchEnabled = !state.settings || state.settings.twitch_enabled !== false;
+    const twPill = $("ov-twitch-pill");
+    if (twPill) twPill.textContent = twitchEnabled ? (state.process?.state || "—") : "Disabled";
+    setText("ov-twitch-status", state.status || "—");
+    const twDetail = $("ov-twitch-detail");
+    if (twDetail) {
+      let detail = "Not watching";
+      const watching = (state.channels?.list || []).find((c) => c.watching);
+      if (!twitchEnabled) detail = "Disabled in Settings";
+      else if (watching) detail = `Watching ${watching.name}`;
+      else if (state.progress?.active) detail = `${state.progress.campaign.game}: ${state.progress.campaign.name}`;
+      else if (state.login?.user_id) detail = `Logged in (user ${state.login.user_id})`;
+      else if (state.login?.status) detail = state.login.status;
+      twDetail.textContent = detail;
+    }
+    // Kick tile.
+    const kick = state.kick;
+    if (!kick) return;
+    const pillText = kick.current_channel
+      ? "Watching"
+      : kick.enabled
+        ? kick.has_token
+          ? "Enabled"
+          : "No token"
+        : "Disabled";
+    const kPill = $("ov-kick-pill");
+    if (kPill) kPill.textContent = pillText;
+    setText("ov-kick-status", kick.status || "—");
+    const kDetail = $("ov-kick-detail");
+    if (kDetail) {
+      let detail = kick.current_channel ? `Watching kick.com/${kick.current_channel}` : "Not watching";
+      const current = (kick.campaigns || []).find((c) => c.id === kick.current_campaign_id);
+      if (current) {
+        const reward = (current.rewards || []).find((r) => !r.claimed);
+        detail += ` — ${current.name}`;
+        if (reward) detail += ` (${Math.round((reward.progress || 0) * 100)}% of ${reward.required_units} min)`;
+      }
+      kDetail.textContent = detail;
+    }
+  }
+
   function renderKick() {
     const kick = state.kick;
     if (!kick) return;
@@ -642,21 +694,9 @@
         : "Disabled";
     const statePill = $("kick-state-pill");
     if (statePill) statePill.textContent = pillText;
-    // Main-page overview of Kick.
-    setText("overview-kick-status", kick.status || "—");
-    const overviewPill = $("overview-kick-pill");
-    if (overviewPill) overviewPill.textContent = pillText;
-    const overviewDetail = $("overview-kick-detail");
-    if (overviewDetail) {
-      let detail = kick.current_channel ? `Watching kick.com/${kick.current_channel}` : "Not watching";
-      const current = (kick.campaigns || []).find((c) => c.id === kick.current_campaign_id);
-      if (current) {
-        const reward = (current.rewards || []).find((r) => !r.claimed);
-        detail += ` — ${current.name}`;
-        if (reward) detail += ` (${Math.round((reward.progress || 0) * 100)}% of ${reward.required_units} min)`;
-      }
-      overviewDetail.textContent = detail;
-    }
+    const helpKickClear = $("help-kick-clear-btn");
+    if (helpKickClear) helpKickClear.disabled = !kick.has_token;
+    renderOverview();
     const channelPill = $("kick-channel-pill");
     if (channelPill) {
       channelPill.textContent = kick.current_channel
@@ -685,7 +725,34 @@
       );
       return;
     }
-    for (const campaign of campaigns) {
+    // Mirror the Twitch inventory filters (no "not linked" here: Kick
+    // campaigns carry no per-campaign link state in their API payload).
+    const nowMs = Date.now();
+    const rules = gameRules();
+    const visibleCampaigns = campaigns.filter((campaign) => {
+      const upcoming = !!campaign.starts_at && campaign.starts_at * 1000 > nowMs;
+      const expired = !!campaign.ends_at && campaign.ends_at * 1000 < nowMs;
+      if (
+        !(
+          campaign.active ||
+          (state.kickFilters.upcoming && upcoming) ||
+          (state.kickFilters.expired && expired)
+        )
+      ) {
+        return false;
+      }
+      const gameName = campaign.game && campaign.game.name;
+      if (!(state.kickFilters.excluded || rules.allows(gameName))) return false;
+      if (!(state.kickFilters.finished || !campaign.finished)) return false;
+      return true;
+    });
+    if (!visibleCampaigns.length) {
+      container.append(
+        h("div", { class: "empty-state", text: "No Kick campaigns match the current filters." })
+      );
+      return;
+    }
+    for (const campaign of visibleCampaigns) {
       const info = h("div", { class: "campaign-info" });
       const watching = kick.current_campaign_id === campaign.id;
       info.append(
@@ -1113,6 +1180,18 @@
         renderInventory();
       });
     }
+    const kickMapping = {
+      "kick-filter-upcoming": "upcoming",
+      "kick-filter-expired": "expired",
+      "kick-filter-excluded": "excluded",
+      "kick-filter-finished": "finished",
+    };
+    for (const [id, key] of Object.entries(kickMapping)) {
+      $(id).addEventListener("change", (event) => {
+        state.kickFilters[key] = event.target.checked;
+        renderKick();
+      });
+    }
   }
 
   function setupSettingsEvents() {
@@ -1345,6 +1424,11 @@
           "Kick"
         );
       }
+    });
+
+    $("help-kick-clear-btn").addEventListener("click", async () => {
+      const snapshot = await updateSettings({ kick_session_token: "" });
+      if (snapshot) showToast("Kick session token cleared.", "success", "Kick");
     });
 
     $("kick-import-browser-btn").addEventListener("click", async () => {

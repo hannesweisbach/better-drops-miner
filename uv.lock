@@ -1170,6 +1170,7 @@ name = "better-drops-miner"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
+    { name = "browser-cookie3" },
     { name = "truststore" },
     { name = "yarl" },
 ]
@@ -1178,14 +1179,11 @@ dependencies = [
 dev = [
     { name = "pytest" },
 ]
-kick = [
-    { name = "browser-cookie3" },
-]
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp", specifier = ">=3.9,<4.0" },
-    { name = "browser-cookie3", marker = "extra == 'kick'", specifier = ">=0.19" },
+    { name = "aiohttp", specifier = ">=3.10,<4.0" },
+    { name = "browser-cookie3", specifier = ">=0.19" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "truststore", specifier = ">=0.8" },
     { name = "yarl", specifier = ">=1.9" },

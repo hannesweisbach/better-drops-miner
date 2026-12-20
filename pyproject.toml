@@ -25,17 +25,15 @@ classifiers = [
     "Topic :: Internet :: WWW/HTTP",
 ]
 dependencies = [
-    "aiohttp>=3.9,<4.0",
+    "aiohttp>=3.10,<4.0",
     "yarl>=1.9",
     "truststore>=0.8",
+    "browser-cookie3>=0.19",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-]
-kick = [
-    "browser-cookie3>=0.19",
 ]
 
 [project.scripts]

@@ -1512,6 +1512,9 @@ class HeadlessGUI:
             # HTTP requests read settings.proxy on every call; existing
             # websockets only pick a new proxy up when they reconnect.
             self._twitch.websocket.request_reconnect()
+            kick = getattr(self._twitch, "kick", None)
+            if kick is not None:
+                kick.wake()
         if kick_changed:
             kick = getattr(self._twitch, "kick", None)
             if kick is not None:
@@ -1545,7 +1548,16 @@ class HeadlessGUI:
     # Web server
     # ------------------------------------------------------------------
     def _create_app(self) -> web.Application:
-        app = web.Application()
+        @web.middleware
+        async def _no_cache_static(request: web.Request, handler: Any) -> web.StreamResponse:
+            response = await handler(request)
+            if request.path.startswith("/static/"):
+                # Never let browsers keep a stale app.js/style.css across
+                # upgrades; a cached script leaves new buttons unwired.
+                response.headers["Cache-Control"] = "no-store"
+            return response
+
+        app = web.Application(middlewares=[_no_cache_static])
         app.router.add_get("/", self._handle_index)
         app.router.add_get("/api/state", self._handle_state)
         app.router.add_get("/api/events", self._handle_events)
