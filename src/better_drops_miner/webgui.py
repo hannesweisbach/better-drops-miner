@@ -784,7 +784,7 @@ class Tray:
     def notify(
         self, message: str, title: str | None = None, duration: float = 10
     ) -> asyncio.Task[None] | None:
-        if not self._gui._twitch.settings.tray_notifications:
+        if not self._gui._twitch.settings.claim_notifications:
             return None
         self._notif_seq += 1
         entry = {
@@ -1080,8 +1080,7 @@ class HeadlessGUI:
             "dark_mode": bool(settings.dark_mode),
             "exclude": sorted(settings.exclude),
             "priority": list(settings.priority),
-            "autostart_tray": bool(settings.autostart_tray),
-            "tray_notifications": bool(settings.tray_notifications),
+            "claim_notifications": bool(settings.claim_notifications),
             "enable_badges_emotes": bool(settings.enable_badges_emotes),
             "available_drops_check": bool(settings.available_drops_check),
             "priority_mode": int(priority_mode.value),
@@ -1207,11 +1206,6 @@ class HeadlessGUI:
                 "settings": {
                     "general": {
                         "name": _("gui", "settings", "general", "name"),
-                        "autostart": _("gui", "settings", "general", "autostart"),
-                        "tray": _("gui", "settings", "general", "tray"),
-                        "tray_notifications": _(
-                            "gui", "settings", "general", "tray_notifications"
-                        ),
                         "dark_mode": _("gui", "settings", "general", "dark_mode"),
                         "priority_mode": _("gui", "settings", "general", "priority_mode"),
                         "proxy": _("gui", "settings", "general", "proxy"),
@@ -1404,10 +1398,9 @@ class HeadlessGUI:
 
         for key in (
             "dark_mode",
-            "tray_notifications",
+            "claim_notifications",
             "enable_badges_emotes",
             "available_drops_check",
-            "autostart_tray",
         ):
             if key in data:
                 value = bool(data[key]) if not isinstance(data[key], str) else (

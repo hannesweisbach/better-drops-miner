@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, TypedDict, TYPE_CHECKING
 
 from yarl import URL
 
-from .utils import json_load, json_save
+from .utils import json_load, json_save, merge_json
 from .constants import SETTINGS_PATH, DEFAULT_LANG, PriorityMode
 
 if TYPE_CHECKING:
@@ -17,8 +18,7 @@ class SettingsFile(TypedDict):
     dark_mode: bool
     exclude: set[str]
     priority: list[str]
-    autostart_tray: bool
-    tray_notifications: bool
+    claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
     priority_mode: PriorityMode
@@ -29,19 +29,37 @@ default_settings: SettingsFile = {
     "priority": [],
     "exclude": set(),
     "dark_mode": False,
-    "autostart_tray": False,
     "language": DEFAULT_LANG,
-    "tray_notifications": True,
+    "claim_notifications": True,
     "enable_badges_emotes": False,
     "available_drops_check": False,
     "priority_mode": PriorityMode.PRIORITY_ONLY,
 }
 
 
+def _migrate(raw: dict[str, Any]) -> bool:
+    """Convert settings written by older versions in place. True if anything changed."""
+    changed = False
+    # there is no tray: the setting controls the web UI's drop claim pop-ups
+    if "tray_notifications" in raw:
+        changed = True
+        value = raw.pop("tray_notifications")
+        raw.setdefault("claim_notifications", bool(value))
+    if raw.pop("autostart_tray", None) is not None:
+        changed = True  # never implemented in the headless version
+    return changed
+
+
+def _load() -> tuple[SettingsFile, bool]:
+    raw = json_load(SETTINGS_PATH, default_settings, merge=False)
+    migrated = _migrate(raw)
+    merge_json(raw, deepcopy(dict(default_settings)))
+    return raw, migrated
+
+
 class Settings:
     # from args
     log: bool
-    tray: bool
     dump: bool
     # args properties
     debug_ws: int
@@ -53,8 +71,7 @@ class Settings:
     dark_mode: bool
     exclude: set[str]
     priority: list[str]
-    autostart_tray: bool
-    tray_notifications: bool
+    claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
     priority_mode: PriorityMode
@@ -62,9 +79,11 @@ class Settings:
     PASSTHROUGH = ("_settings", "_args", "_altered")
 
     def __init__(self, args: ParsedArgs):
-        self._settings: SettingsFile = json_load(SETTINGS_PATH, default_settings)
+        self._settings: SettingsFile
+        self._settings, migrated = _load()
         self._args: ParsedArgs = args
-        self._altered: bool = False
+        # write the converted settings on the next save
+        self._altered: bool = migrated
 
     # default logic of reading settings is to check args first, then the settings file
     def __getattr__(self, name: str, /) -> Any:

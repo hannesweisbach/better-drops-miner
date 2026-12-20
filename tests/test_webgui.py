@@ -50,6 +50,7 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
                     "priority": ["Game A", "Game B"],
                     "exclude": ["Game C"],
                     "priority_mode": PriorityMode.ENDING_SOONEST.value,
+                    "claim_notifications": False,
                 }
             )
             self.assertTrue(snapshot["dark_mode"])
@@ -58,6 +59,7 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 snapshot["priority_mode"], PriorityMode.ENDING_SOONEST.value
             )
+            self.assertFalse(snapshot["claim_notifications"])
         finally:
             await gui.stop_server()
             gui.close_window()

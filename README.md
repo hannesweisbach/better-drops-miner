@@ -51,7 +51,7 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 - **Main**: miner status, campaign/drop progress, selected and watched channels, websocket status, and live output log.
 - **Inventory**: campaign list with progress, rewards, allowed channels, filters, and account link status.
-- **Settings**: language, priority mode, proxy, dark mode, notifications, badge/emote support, extra available-drops check, and priority and exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
+- **Settings**: language, priority mode, proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and priority and exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
 - **Help**: useful links and token invalidation.
 
 Settings take effect immediately. Changes to the priority/exclude lists, priority mode, or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
@@ -95,7 +95,7 @@ tests/
 
 ## Notes
 
-- This port keeps the original engine behavior and focuses on headless operation. Tray notifications are delivered as in-browser toasts when enabled.
+- This port keeps the original engine behavior and focuses on headless operation. There is no system tray: drop claim notifications are delivered as in-browser toasts when enabled.
 - Images and rewards are loaded directly from Twitch CDN URLs in the browser.
 - If the miner terminates with a fatal error, the web server stays up so the error and log can be inspected. Close it with **Stop server** or a signal.
 

@@ -202,11 +202,6 @@
     setText("lbl-setting-priority-mode", label("gui", "settings", "general", "priority_mode"));
     setText("lbl-setting-dark-mode", label("gui", "settings", "general", "dark_mode"));
     setText("lbl-setting-proxy", label("gui", "settings", "general", "proxy"));
-    setText(
-      "lbl-setting-tray-notifications",
-      label("gui", "settings", "general", "tray_notifications")
-    );
-    setText("lbl-setting-tray", label("gui", "settings", "general", "tray"));
     setText("lbl-settings-advanced", label("gui", "settings", "advanced", "name"));
     setText("lbl-advanced-warning", label("gui", "settings", "advanced", "warning"));
     setText("lbl-advanced-warning-text", label("gui", "settings", "advanced", "warning_text"));
@@ -657,8 +652,7 @@
 
     $("setting-dark-mode").checked = Boolean(settings.dark_mode);
     setInputIfNotFocused("setting-proxy", settings.proxy || "");
-    $("setting-tray-notifications").checked = Boolean(settings.tray_notifications);
-    $("setting-autostart-tray").checked = Boolean(settings.autostart_tray);
+    $("setting-claim-notifications").checked = Boolean(settings.claim_notifications);
     $("setting-enable-badges-emotes").checked = Boolean(settings.enable_badges_emotes);
     $("setting-available-drops-check").checked = Boolean(settings.available_drops_check);
 
@@ -1025,8 +1019,7 @@
     });
 
     const toggleMappings = [
-      ["setting-tray-notifications", "tray_notifications"],
-      ["setting-autostart-tray", "autostart_tray"],
+      ["setting-claim-notifications", "claim_notifications"],
       ["setting-enable-badges-emotes", "enable_badges_emotes"],
       ["setting-available-drops-check", "available_drops_check"],
     ];
