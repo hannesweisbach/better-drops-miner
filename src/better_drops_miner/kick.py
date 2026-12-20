@@ -447,6 +447,50 @@ class KickApi:
         return str(token)
 
 
+def import_session_token_from_browsers() -> str:
+    """Find the Kick session_token cookie in an installed browser.
+
+    Blocking (filesystem/keyring access); call via ``asyncio.to_thread``.
+    Browsers are tried individually because browser_cookie3's combined
+    loader can fail outright on systems where some browsers are absent.
+    """
+    try:
+        import browser_cookie3 as bc3
+    except ImportError as exc:
+        raise KickApiError(
+            "Automatic import needs browser-cookie3: pip install '.[kick]' "
+            "(or paste the token manually)"
+        ) from exc
+    from urllib.parse import unquote
+
+    for name in (
+        "firefox",
+        "librewolf",
+        "chrome",
+        "chromium",
+        "edge",
+        "brave",
+        "vivaldi",
+        "opera",
+        "opera_gx",
+        "arc",
+    ):
+        loader = getattr(bc3, name, None)
+        if loader is None:
+            continue
+        try:
+            jar = loader(domain_name="kick.com")
+        except Exception:
+            continue
+        for cookie in jar:
+            if cookie.name == "session_token" and cookie.value:
+                return unquote(str(cookie.value).strip())
+    raise KickApiError(
+        "No Kick session_token cookie found in Firefox/Chrome/Chromium/Edge/Brave. "
+        "Log in at kick.com in a browser first, or paste the token manually."
+    )
+
+
 class KickViewerWatcher:
     """Stream-less Kick watching over the viewer WebSocket.
 

@@ -72,7 +72,7 @@ The **Kick** tab mines Kick drops alongside Twitch, stream-less: Kick's web play
 
 Setup:
 
-1. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into **Settings → Connections**. The token is stored in `settings.json` and never sent back to the browser UI.
+1. Log in at [kick.com](https://kick.com) in Firefox/Chrome/Chromium/Edge/Brave, then press **Import from browser** in **Settings → Connections** (requires `pip install ".[kick]"`). Alternatively, copy the `session_token` cookie value yourself (DevTools → Application → Cookies) and paste it into the token field. The token is stored in `settings.json` and never sent back to the browser UI.
 2. Enable “Enable Kick drops miner” in the same Connections card.
 
 Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. If Twitch is already targeting the same game or reward, Kick skips that campaign (and stops a watch that becomes duplicated). The picked channel is “watched” over the viewer websocket until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Note Kick credits only one stream per account at a time, so don't watch Kick in a browser/app on the same account while mining.

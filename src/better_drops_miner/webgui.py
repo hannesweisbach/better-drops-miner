@@ -26,6 +26,7 @@ from .constants import (
     WEB_DIR,
 )
 from .exceptions import ExitRequest, MinerException
+from .kick import KickApiError, import_session_token_from_browsers
 from .translate import _
 from .utils import task_wrapper
 
@@ -1557,6 +1558,7 @@ class HeadlessGUI:
         app.router.add_post("/api/channels/clear-selection", self._handle_channel_clear)
         app.router.add_post("/api/channels/switch", self._handle_channel_switch)
         app.router.add_post("/api/kick/refresh", self._handle_kick_refresh)
+        app.router.add_post("/api/kick/import-browser", self._handle_kick_import_browser)
         app.router.add_static("/static", WEB_DIR / "static", name="static")
         return app
 
@@ -1725,6 +1727,22 @@ class HeadlessGUI:
             return _json_response({"error": "Kick miner is not available."}, status=409)
         kick.request_refresh()
         return _json_response({"ok": True})
+
+    async def _handle_kick_import_browser(self, request: web.Request) -> web.Response:
+        try:
+            token = await asyncio.to_thread(import_session_token_from_browsers)
+        except KickApiError as exc:
+            return _json_response({"error": str(exc)}, status=400)
+        settings = self._twitch.settings
+        if settings.kick_session_token != token:
+            settings.kick_session_token = token
+            settings.save()
+        kick = getattr(self._twitch, "kick", None)
+        if kick is not None:
+            kick.wake()
+        self.queue_snapshot("kick")
+        # Settings snapshot only: has_token, never the token itself.
+        return _json_response(self._settings_snapshot())
 
     async def _handle_settings(self, request: web.Request) -> web.Response:
         payload = await self._read_json(request)

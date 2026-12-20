@@ -1347,6 +1347,17 @@
       }
     });
 
+    $("kick-import-browser-btn").addEventListener("click", async () => {
+      showToast("Looking for a Kick session cookie in your browsers…", "info");
+      const result = await api("/api/kick/import-browser");
+      if (!result.ok) {
+        showToast(result.error, "error", "Kick");
+      } else {
+        applySettingsSnapshot(result.data);
+        showToast("Kick session token imported from browser.", "success", "Kick");
+      }
+    });
+
     $("setting-kick-enabled").addEventListener("change", async (event) => {
       const value = event.target.checked;
       const snapshot = await updateSettings({ kick_enabled: value });

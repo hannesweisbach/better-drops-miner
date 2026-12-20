@@ -34,6 +34,9 @@ dependencies = [
 dev = [
     "pytest>=8.0",
 ]
+kick = [
+    "browser-cookie3>=0.19",
+]
 
 [project.scripts]
 drops-miner = "better_drops_miner.main:main"
