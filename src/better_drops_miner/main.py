@@ -225,6 +225,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Settings error:\n", file=sys.stderr)
         traceback.print_exc()
         return 4
+    if settings.load_warning:
+        print(f"Warning: {settings.load_warning}", file=sys.stderr)
 
     # set language
     try:

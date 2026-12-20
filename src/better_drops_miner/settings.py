@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
 from copy import deepcopy
 from typing import Any, TypedDict, TYPE_CHECKING
 
@@ -90,6 +92,17 @@ def _load() -> tuple[SettingsFile, bool]:
     return raw, migrated
 
 
+def _quarantine(path: Path) -> Path | None:
+    """Rename an unreadable file out of the way. Returns the new path, if it worked."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+    try:
+        path.replace(backup)
+    except OSError:
+        return None
+    return backup
+
+
 class Settings:
     # from args
     log: bool
@@ -113,14 +126,33 @@ class Settings:
     kick_session_token: str
     twitch_enabled: bool
 
-    PASSTHROUGH = ("_settings", "_args", "_altered")
+    PASSTHROUGH = ("_settings", "_args", "_altered", "load_warning")
 
     def __init__(self, args: ParsedArgs):
-        self._settings: SettingsFile
-        self._settings, migrated = _load()
         self._args: ParsedArgs = args
-        # write the converted settings on the next save
-        self._altered: bool = migrated
+        self._altered: bool = False
+        # set when the settings file was unreadable and defaults were used instead
+        self.load_warning: str | None = None
+        try:
+            self._settings, migrated = _load()
+            if migrated:
+                # write the converted settings on the next save
+                self._altered = True
+        except ValueError as exc:
+            # corrupted (e.g. truncated or hand-edited) settings file:
+            # keep a copy for the user, and start over from the defaults
+            backup = _quarantine(SETTINGS_PATH)
+            if backup is not None:
+                where = f"it was moved to {backup.name}"
+            else:
+                where = "it could not be backed up and will be overwritten"
+            self.load_warning = (
+                f"Settings file {SETTINGS_PATH.name} is corrupted ({exc}); "
+                f"using default settings, {where}."
+            )
+            self._settings, _ = _load()
+            # write a fresh, valid settings file on the next save
+            self._altered = True
 
     # default logic of reading settings is to check args first, then the settings file
     def __getattr__(self, name: str, /) -> Any:

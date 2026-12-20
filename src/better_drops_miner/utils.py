@@ -12,6 +12,7 @@ import logging
 import traceback
 import webbrowser
 from enum import Enum
+from copy import deepcopy
 from pathlib import Path
 from functools import wraps
 from contextlib import suppress
@@ -252,26 +253,38 @@ def merge_json(obj: JsonType, template: Mapping[Any, Any]) -> None:
             obj[k] = template[k]
 
 
+def _json_load_file(path: Path) -> JsonType:
+    """
+    Raises ValueError (incl. JSONDecodeError and UnicodeDecodeError) if the file
+    is not a valid JSON object.
+    """
+    with path.open('r', encoding="utf8") as file:
+        data = json.load(file, object_hook=_deserialize)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: expected a JSON object, got {type(data).__name__}")
+    return _remove_missing(data)
+
+
 def json_load(path: Path, defaults: _JSON_T, *, merge: bool = True) -> _JSON_T:
     new_path: Path = path.with_name(f"{path.name}.new")
     combined: JsonType | None = None
     # try new file first
     if new_path.exists():
         try:
-            with new_path.open('r', encoding="utf8") as file:
-                combined = _remove_missing(json.load(file, object_hook=_deserialize))
-        except json.JSONDecodeError:
+            combined = _json_load_file(new_path)
+        except ValueError:
             # remove invalid file
             new_path.unlink()
     # try the old file
     if combined is None and path.exists():
-        with path.open('r', encoding="utf8") as file:
-            combined = _remove_missing(json.load(file, object_hook=_deserialize))
+        combined = _json_load_file(path)
     # handle defaults and merging
+    # NOTE: deep copy, so mutable defaults (lists, sets) are never shared with the result
+    defaults_copy: JsonType = deepcopy(dict(defaults))
     if combined is None:
-        combined = dict(defaults)  # always make a copy of defaults
+        combined = defaults_copy
     elif merge:
-        merge_json(combined, dict(defaults))
+        merge_json(combined, defaults_copy)
     return cast(_JSON_T, combined)
 
 
@@ -279,6 +292,10 @@ def json_save(path: Path, contents: Mapping[Any, Any], *, sort: bool = False) ->
     new_path: Path = path.with_name(f"{path.name}.new")
     with new_path.open('w', encoding="utf8") as file:
         json.dump(contents, file, default=_serialize, sort_keys=sort, indent=4)
+        # make sure the data is on disk before replacing the old file, otherwise
+        # a crash or power loss can leave an empty/truncated file behind
+        file.flush()
+        os.fsync(file.fileno())
     new_path.replace(path)
 
 

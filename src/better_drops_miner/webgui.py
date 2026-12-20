@@ -856,6 +856,8 @@ class HeadlessGUI:
         logger.addHandler(self._handler)
         if (logging_level := logger.getEffectiveLevel()) < logging.ERROR:
             self.print(f"Logging level: {logging.getLevelName(logging_level)}")
+        if load_warning := getattr(twitch.settings, "load_warning", None):
+            self.print(f"Warning: {load_warning}")
 
     # ------------------------------------------------------------------
     # Engine-facing interface

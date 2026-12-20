@@ -15,6 +15,73 @@ from better_drops_miner.selection import GameRules
 from better_drops_miner.settings import Settings, default_settings
 
 
+class CorruptedSettingsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.original = SETTINGS_PATH.read_bytes() if SETTINGS_PATH.exists() else None
+        self._remove_backups()
+
+    def tearDown(self) -> None:
+        self._remove_backups()
+        SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.new").unlink(missing_ok=True)
+        if self.original is None:
+            SETTINGS_PATH.unlink(missing_ok=True)
+        else:
+            SETTINGS_PATH.write_bytes(self.original)
+
+    @staticmethod
+    def _backups() -> list:
+        return sorted(SETTINGS_PATH.parent.glob(f"{SETTINGS_PATH.name}.corrupt-*"))
+
+    def _remove_backups(self) -> None:
+        for backup in self._backups():
+            backup.unlink()
+
+    def _check_recovers(self, content: bytes) -> None:
+        SETTINGS_PATH.write_bytes(content)
+        settings = Settings(types.SimpleNamespace())
+        # defaults are used, and a warning is recorded
+        self.assertEqual(settings.priority, [])
+        self.assertEqual(settings.language, default_settings["language"])
+        self.assertIsNotNone(settings.load_warning)
+        # the broken file is kept for the user
+        backups = self._backups()
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), content)
+        self.assertFalse(SETTINGS_PATH.exists())
+        # the next save writes a valid file, which loads without a warning
+        settings.save()
+        json.loads(SETTINGS_PATH.read_text(encoding="utf8"))
+        self.assertIsNone(Settings(types.SimpleNamespace()).load_warning)
+        self._remove_backups()
+
+    def test_invalid_json(self) -> None:
+        self._check_recovers(b'{"priority": ["Game A",')
+
+    def test_empty_file(self) -> None:
+        self._check_recovers(b"")
+
+    def test_not_an_object(self) -> None:
+        self._check_recovers(b'["Game A"]')
+
+    def test_invalid_utf8(self) -> None:
+        self._check_recovers(b'{"language": "\xff\xfe"}')
+
+    def test_valid_file_loads_without_warning(self) -> None:
+        SETTINGS_PATH.write_text('{"priority": ["Game A"]}', encoding="utf8")
+        settings = Settings(types.SimpleNamespace())
+        self.assertIsNone(settings.load_warning)
+        self.assertEqual(settings.priority, ["Game A"])
+        self.assertEqual(self._backups(), [])
+
+    def test_defaults_are_not_shared(self) -> None:
+        SETTINGS_PATH.unlink(missing_ok=True)
+        settings = Settings(types.SimpleNamespace())
+        settings.priority.append("Game A")
+        settings.exclude.add("Game B")
+        self.assertEqual(default_settings["priority"], [])
+        self.assertEqual(default_settings["exclude"], set())
+
+
 class MigrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original = SETTINGS_PATH.read_bytes() if SETTINGS_PATH.exists() else None
