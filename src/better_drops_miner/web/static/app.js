@@ -11,6 +11,7 @@
     websockets: [],
     channels: { list: [], selected: null, watching: null, count: 0 },
     inventory: [],
+    kick: null,
     settings: null,
     logs: [],
     filterInitialized: false,
@@ -628,6 +629,102 @@
     }
   }
 
+  function renderKick() {
+    const kick = state.kick;
+    if (!kick) return;
+    setText("kick-status", kick.status || "—");
+    const statePill = $("kick-state-pill");
+    if (statePill) {
+      statePill.textContent = kick.current_channel
+        ? "Watching"
+        : kick.enabled
+          ? kick.has_token
+            ? "Enabled"
+            : "No token"
+          : "Disabled";
+    }
+    const channelPill = $("kick-channel-pill");
+    if (channelPill) {
+      channelPill.textContent = kick.current_channel
+        ? `Watching kick.com/${kick.current_channel}`
+        : "Not watching";
+    }
+    const tokenState = $("kick-token-state");
+    if (tokenState) tokenState.textContent = kick.has_token ? "Token saved" : "No token";
+    const errorBox = $("kick-error");
+    if (errorBox) {
+      if (kick.error) {
+        errorBox.textContent = kick.error;
+        errorBox.classList.remove("hidden");
+      } else {
+        errorBox.classList.add("hidden");
+      }
+    }
+
+    const container = $("kick-campaigns-list");
+    if (!container) return;
+    container.replaceChildren();
+    const campaigns = kick.campaigns || [];
+    if (!campaigns.length) {
+      container.append(
+        h("div", { class: "empty-state", text: "No Kick campaigns loaded yet. Enable Kick and save a session token." })
+      );
+      return;
+    }
+    for (const campaign of campaigns) {
+      const info = h("div", { class: "campaign-info" });
+      const watching = kick.current_campaign_id === campaign.id;
+      info.append(
+        h("div", { class: "campaign-name", text: campaign.name }),
+        h("div", { class: "campaign-game", text: (campaign.game && campaign.game.name) || "" }),
+        h("div", {
+          class: `campaign-status status-${campaign.finished ? "claimed" : campaign.active ? "active" : "expired"}`,
+          text: watching ? "Watching" : campaign.finished ? "Finished" : campaign.progress_status || campaign.status || "",
+        })
+      );
+      if (campaign.ends_at) {
+        info.append(h("div", { class: "muted small", text: `Ends: ${formatTs(campaign.ends_at)}` }));
+      }
+      const channelNames = (campaign.channels || []).map((ch) => ch.username || ch.slug);
+      info.append(
+        h("div", {
+          class: "campaign-allowed",
+          text: `Channels: ${channelNames.length ? channelNames.join(", ") : "All live channels in this category"}`,
+        })
+      );
+      const rewardsRow = h("div", { class: "drops-row" });
+      for (const reward of campaign.rewards || []) {
+        const pct = Math.round((reward.progress || 0) * 100);
+        const rewardText = reward.claimed
+          ? `${reward.name} — claimed`
+          : `${reward.name} — ${pct}% of ${reward.required_units} min`;
+        rewardsRow.append(
+          h(
+            "div",
+            { class: "drop-card", title: reward.name || "" },
+            h("div", { class: `drop-progress progress-${reward.claimed ? "claimed" : pct > 0 ? "in_progress" : "not_started"}`, text: rewardText })
+          )
+        );
+      }
+      const cardChildren = [];
+      if (campaign.game_image) {
+        const image = h("img", {
+          class: "campaign-image",
+          src: campaign.game_image,
+          alt: "",
+          loading: "lazy",
+          referrerpolicy: "no-referrer",
+        });
+        image.addEventListener("error", () => {
+          image.style.visibility = "hidden";
+        });
+        cardChildren.push(image);
+      }
+      cardChildren.push(info, rewardsRow);
+      container.append(h("article", { class: "campaign-card" }, ...cardChildren));
+    }
+  }
+
   function setInputIfNotFocused(id, value) {
     const input = $(id);
     if (!input) return;
@@ -658,6 +755,8 @@
     $("setting-dark-mode").checked = Boolean(settings.dark_mode);
     setInputIfNotFocused("setting-proxy", settings.proxy || "");
     $("setting-claim-notifications").checked = Boolean(settings.claim_notifications);
+    const kickEnabled = $("setting-kick-enabled");
+    if (kickEnabled) kickEnabled.checked = Boolean(settings.kick_enabled);
     $("setting-enable-badges-emotes").checked = Boolean(settings.enable_badges_emotes);
     $("setting-available-drops-check").checked = Boolean(settings.available_drops_check);
 
@@ -822,6 +921,10 @@
         state.inventory = data;
         renderInventory();
         break;
+      case "kick":
+        state.kick = data;
+        renderKick();
+        break;
       case "settings":
         applySettingsSnapshot(data);
         break;
@@ -875,6 +978,7 @@
       "websockets",
       "channels",
       "inventory",
+      "kick",
       "settings",
       "process",
       "log",
@@ -913,6 +1017,7 @@
     state.websockets = data.websockets || [];
     state.channels = data.channels || { list: [], selected: null, watching: null, count: 0 };
     state.inventory = data.inventory || [];
+    state.kick = data.kick || null;
     state.logs = data.logs || [];
 
     if (!state.filterInitialized && data.settings) {
@@ -944,6 +1049,7 @@
     renderWebsockets();
     renderChannels();
     renderInventory();
+    renderKick();
     rebuildLogs();
     if (data.notifications && data.notifications.length) {
       // Existing notifications on initial load are not re-toasted.
@@ -1209,6 +1315,37 @@
     $("help-invalidate-btn").addEventListener("click", invalidateToken);
   }
 
+  function setupKickEvents() {
+    $("kick-token-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = $("kick-token-input");
+      const snapshot = await updateSettings({ kick_session_token: input.value.trim() });
+      if (snapshot) {
+        input.value = "";
+        showToast(
+          snapshot.kick_has_token ? "Kick token saved." : "Kick token cleared.",
+          "success",
+          "Kick"
+        );
+      }
+    });
+
+    $("setting-kick-enabled").addEventListener("change", async (event) => {
+      const value = event.target.checked;
+      const snapshot = await updateSettings({ kick_enabled: value });
+      if (!snapshot) event.target.checked = !value;
+    });
+
+    $("kick-refresh-btn").addEventListener("click", async () => {
+      const result = await api("/api/kick/refresh");
+      if (!result.ok) {
+        showToast(result.error, "error", "Kick");
+      } else {
+        showToast("Kick campaigns refreshing…", "info");
+      }
+    });
+  }
+
   function setupChannelsEvents() {
     $("switch-channel-btn").addEventListener("click", async () => {
       const result = await api("/api/channels/switch");
@@ -1291,6 +1428,7 @@
     setupSettingsEvents();
     setupPriorityEvents();
     setupExcludeEvents();
+    setupKickEvents();
     setupChannelsEvents();
     setupMiscEvents();
     connectEvents();

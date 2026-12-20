@@ -17,7 +17,7 @@ def fold(name: object) -> str:
 
 class GameRules:
     """
-    Which games to mine and in what order.
+    Which games to mine and in what order, shared by the Twitch and Kick miners.
 
     The selection list (settings.priority) is a whitelist in SELECTED mode;
     the exclude list (settings.exclude) is a blacklist in ALL_EXCEPT_EXCLUDED

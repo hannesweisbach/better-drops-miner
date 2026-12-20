@@ -1092,6 +1092,8 @@ class HeadlessGUI:
             "claim_notifications": bool(settings.claim_notifications),
             "enable_badges_emotes": bool(settings.enable_badges_emotes),
             "available_drops_check": bool(settings.available_drops_check),
+            "kick_enabled": bool(settings.kick_enabled),
+            "kick_has_token": bool(settings.kick_session_token),
             "games": sorted(self._game_names),
             "languages": list(_.languages),
             "labels": self._labels(),
@@ -1282,6 +1284,20 @@ class HeadlessGUI:
             return self._settings_snapshot()
         if kind == "process":
             return self._process_snapshot()
+        if kind == "kick":
+            kick = getattr(self._twitch, "kick", None)
+            if kick is not None:
+                return kick.snapshot()
+            return {
+                "enabled": False,
+                "has_token": False,
+                "status": "Disabled",
+                "error": None,
+                "current_campaign_id": None,
+                "current_channel": None,
+                "watching_since": None,
+                "campaigns": [],
+            }
         raise KeyError(kind)
 
     def full_state(self) -> dict[str, Any]:
@@ -1298,6 +1314,7 @@ class HeadlessGUI:
             "websockets": self.websockets.snapshot(),
             "channels": self.channels.snapshot(),
             "inventory": self.inv.snapshot(),
+            "kick": self._snapshot_for("kick"),
             "settings": settings_snapshot,
             "logs": self.output.snapshot(),
             "notifications": list(self.tray.notifications)[-10:],
@@ -1356,6 +1373,7 @@ class HeadlessGUI:
         changed = False
         language_changed = False
         proxy_changed = False
+        kick_changed = False
         # Settings that are only read when the miner (re)builds its target
         # list. Changing one used to require pressing Reload by hand; now the
         # same inventory refetch the button triggered runs automatically.
@@ -1377,6 +1395,24 @@ class HeadlessGUI:
                 changed = True
                 proxy_changed = True
 
+        if "kick_session_token" in data:
+            raw_token = str(data["kick_session_token"] or "").strip()
+            match = re.search(r"session_token=([^;\s]+)", raw_token)
+            if match is not None:
+                token = match.group(1)
+            elif not raw_token:
+                token = ""
+            elif ";" in raw_token or any(c.isspace() for c in raw_token):
+                raise ValueError(
+                    "Could not find a session_token cookie in the pasted value"
+                )
+            else:
+                token = raw_token
+            if settings.kick_session_token != token:
+                settings.kick_session_token = token
+                changed = True
+                kick_changed = True
+
         if "language" in data:
             language = str(data["language"])
             if language not in list(_.languages):
@@ -1395,6 +1431,7 @@ class HeadlessGUI:
             "claim_notifications",
             "enable_badges_emotes",
             "available_drops_check",
+            "kick_enabled",
         ):
             if key in data:
                 value = bool(data[key]) if not isinstance(data[key], str) else (
@@ -1405,6 +1442,8 @@ class HeadlessGUI:
                     changed = True
                     if key in ("enable_badges_emotes", "available_drops_check"):
                         reload_changed = True
+                    if key == "kick_enabled":
+                        kick_changed = True
 
         if "priority" in data:
             raw_priority = data["priority"]
@@ -1467,6 +1506,11 @@ class HeadlessGUI:
             # HTTP requests read settings.proxy on every call; existing
             # websockets only pick a new proxy up when they reconnect.
             self._twitch.websocket.request_reconnect()
+        if kick_changed:
+            kick = getattr(self._twitch, "kick", None)
+            if kick is not None:
+                kick.wake()
+            self.queue_snapshot("kick")
         if reload_changed:
             self._twitch.change_state(State.INVENTORY_FETCH)
         self.queue_snapshot("settings")
@@ -1501,6 +1545,7 @@ class HeadlessGUI:
         app.router.add_post("/api/channels/select", self._handle_channel_select)
         app.router.add_post("/api/channels/clear-selection", self._handle_channel_clear)
         app.router.add_post("/api/channels/switch", self._handle_channel_switch)
+        app.router.add_post("/api/kick/refresh", self._handle_kick_refresh)
         app.router.add_static("/static", WEB_DIR / "static", name="static")
         return app
 
@@ -1661,6 +1706,13 @@ class HeadlessGUI:
         if self.close_requested:
             return _json_response({"error": "Miner is shutting down."}, status=409)
         self._twitch.change_state(State.INVENTORY_FETCH)
+        return _json_response({"ok": True})
+
+    async def _handle_kick_refresh(self, request: web.Request) -> web.Response:
+        kick = getattr(self._twitch, "kick", None)
+        if kick is None:
+            return _json_response({"error": "Kick miner is not available."}, status=409)
+        kick.request_refresh()
         return _json_response({"ok": True})
 
     async def _handle_settings(self, request: web.Request) -> web.Response:

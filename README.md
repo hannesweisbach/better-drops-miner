@@ -1,6 +1,6 @@
 # Better Drops Miner (headless web UI)
 
-A headless Twitch drops miner with a local web interface served by the miner process. It needs no desktop or display, so you can run it on a server.
+A headless Twitch and Kick drops miner with a local web interface served by the miner process. It needs no desktop or display, so you can run it on a server.
 
 ## Installation
 
@@ -51,6 +51,7 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 - **Main**: miner status, campaign/drop progress, selected and watched channels, websocket status, and live output log.
 - **Inventory**: campaign list with progress, rewards, allowed channels, filters, and account link status.
+- **Kick**: Kick status, session token login, campaigns with progress, and the Kick miner toggle.
 - **Settings**: language, game selection (see below), proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and the Priority and Exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
 - **Help**: useful links and token invalidation.
 
@@ -64,6 +65,20 @@ Game names match case-insensitively.
 - **All games except excluded**: every game is mined except the ones on the Exclude list, ordered by **Ending soonest** or **Low availability**.
 
 Only the list of the chosen mode is used; the other one is kept. Settings files from older versions are converted on load (`priority_mode`: *Priority list only* → Only selected games / As listed; *Ending soonest* and *Low availability* → All games except excluded with that order).
+
+## Kick drops
+
+The **Kick** tab mines Kick drops alongside Twitch. Unlike Twitch (where playlist/chunk requests are enough), Kick credits watch time to real video playback, so Kick watching runs a headless Chrome window playing the stream muted at low quality.
+
+Setup:
+
+1. Install Google Chrome/Chromium and the optional dependencies: `pip install ".[kick]"`.
+2. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into the Kick tab. The token is stored in `settings.json` (never sent to the browser again) and also used as the Chrome cookie.
+3. Enable “Enable Kick drops miner” in the Kick tab.
+
+Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. The picked channel is watched in headless Chrome until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Without Chrome or the `kick` extra, Kick monitoring still lists campaigns but watching reports unavailable in the Kick tab and the output log; Twitch mining is unaffected.
+
+Inspired by the browser-based approach of [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner).
 
 ## Login
 
@@ -110,4 +125,5 @@ tests/
 
 ## Credits
 
-Based on DevilXD's [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner), which served as the source and inspiration for this port.
+- Based on DevilXD's [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner), which served as the source and inspiration for this port.
+- Kick drops support is inspired by HyperBeats' [KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner).

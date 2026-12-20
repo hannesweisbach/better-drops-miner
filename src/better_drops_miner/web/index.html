@@ -26,6 +26,7 @@
   <nav class="tabs" role="tablist" aria-label="Main navigation">
     <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="main" id="tab-main-btn">Main</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory" id="tab-inventory-btn">Inventory</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="kick" id="tab-kick-btn">Kick</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="settings" id="tab-settings-btn">Settings</button>
     <button class="tab-btn" role="tab" aria-selected="false" data-tab="help" id="tab-help-btn">Help</button>
   </nav>
@@ -216,6 +217,53 @@
       </div>
       <div id="inventory-list" class="inventory-list">
         <div class="empty-state">No campaigns loaded yet. Log in to fetch your inventory.</div>
+      </div>
+    </section>
+
+    <!-- KICK TAB -->
+    <section id="tab-kick" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Kick</h2>
+          <span class="pill" id="kick-state-pill">—</span>
+        </div>
+        <div id="kick-status">Disabled</div>
+        <div id="kick-error" class="alert alert-error hidden"></div>
+        <div class="muted small" id="kick-channel-pill">Not watching</div>
+        <div class="list-actions">
+          <button id="kick-refresh-btn" class="btn btn-primary" type="button">Refresh campaigns</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Kick login</h2>
+          <span class="pill" id="kick-token-state">No token</span>
+        </div>
+        <p class="muted small">
+          Watching Kick streams requires Google Chrome and the optional kick extra
+          (<code>pip install ".[kick]"</code>). Paste your Kick
+          <code>session_token</code> cookie value (log in at kick.com, then copy it from
+          DevTools → Application → Cookies) and enable Kick below. Leave empty and save to clear it.
+        </p>
+        <form id="kick-token-form" class="login-form" autocomplete="off">
+          <label for="kick-token-input">Kick session token</label>
+          <input id="kick-token-input" name="kick_session_token" type="password" placeholder="session_token cookie value" spellcheck="false" autocomplete="off">
+          <button type="submit" class="btn btn-primary btn-block" id="kick-token-save-btn">Save token</button>
+        </form>
+        <div class="form-grid">
+          <label for="setting-kick-enabled" class="form-label">Enable Kick drops miner</label>
+          <label class="switch"><input type="checkbox" id="setting-kick-enabled"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Kick campaigns</h2>
+        </div>
+        <div id="kick-campaigns-list" class="inventory-list">
+          <div class="empty-state">No Kick campaigns loaded yet.</div>
+        </div>
       </div>
     </section>
 

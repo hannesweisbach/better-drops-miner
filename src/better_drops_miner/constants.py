@@ -264,7 +264,7 @@ class PriorityMode(Enum):
 
 
 class GameSelection(Enum):
-    # Which games are mined.
+    # Which games are mined (Twitch and Kick alike).
     SELECTED = "selected"  # only the games on the selection list
     ALL_EXCEPT_EXCLUDED = "all_except_excluded"  # every game not on the exclude list
 

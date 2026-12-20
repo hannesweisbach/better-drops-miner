@@ -16,6 +16,7 @@ from typing import Any, Literal, Final, NoReturn, overload, cast, TYPE_CHECKING
 import aiohttp
 from yarl import URL
 
+from .kick import KickMiner
 from .translate import _
 from .webgui import HeadlessGUI
 from .channel import Channel
@@ -446,6 +447,8 @@ class Twitch:
         self._watching_restart = asyncio.Event()
         # Websocket
         self.websocket = WebsocketPool(self)
+        # Kick drops (independent task, started by _run when enabled)
+        self.kick = KickMiner(self)
         # Maintenance task
         self._mnt_task: asyncio.Task[None] | None = None
         # Fatal error recorded by critical task wrappers
@@ -543,7 +546,8 @@ class Twitch:
                 await asyncio.wait_for(
                     asyncio.gather(*tasks_to_stop, return_exceptions=True), timeout=3
                 )
-        # stop websocket, close session and save cookies
+        # stop Kick watching, websocket, close session and save cookies
+        await self.kick.stop()
         await self.websocket.stop(clear_topics=True)
         if self._session is not None:
             cookie_jar = cast(aiohttp.CookieJar, self._session.cookie_jar)
@@ -660,6 +664,7 @@ class Twitch:
         • Changing the stream that's being watched if necessary
         """
         self.gui.start()
+        self.kick.start()
         auth_state = await self.get_auth()
         await self.websocket.start()
         # NOTE: watch task is explicitly restarted on each new run

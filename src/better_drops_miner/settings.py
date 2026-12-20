@@ -27,6 +27,8 @@ class SettingsFile(TypedDict):
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
+    kick_enabled: bool
+    kick_session_token: str
 
 
 default_settings: SettingsFile = {
@@ -40,6 +42,8 @@ default_settings: SettingsFile = {
     "claim_notifications": True,
     "enable_badges_emotes": False,
     "available_drops_check": False,
+    "kick_enabled": False,
+    "kick_session_token": "",
 }
 
 
@@ -103,6 +107,8 @@ class Settings:
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
+    kick_enabled: bool
+    kick_session_token: str
 
     PASSTHROUGH = ("_settings", "_args", "_altered")
 
