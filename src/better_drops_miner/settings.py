@@ -29,6 +29,7 @@ class SettingsFile(TypedDict):
     available_drops_check: bool
     kick_enabled: bool
     kick_session_token: str
+    twitch_enabled: bool
 
 
 default_settings: SettingsFile = {
@@ -44,6 +45,7 @@ default_settings: SettingsFile = {
     "available_drops_check": False,
     "kick_enabled": False,
     "kick_session_token": "",
+    "twitch_enabled": True,
 }
 
 
@@ -109,6 +111,7 @@ class Settings:
     available_drops_check: bool
     kick_enabled: bool
     kick_session_token: str
+    twitch_enabled: bool
 
     PASSTHROUGH = ("_settings", "_args", "_altered")
 

@@ -1094,6 +1094,7 @@ class HeadlessGUI:
             "available_drops_check": bool(settings.available_drops_check),
             "kick_enabled": bool(settings.kick_enabled),
             "kick_has_token": bool(settings.kick_session_token),
+            "twitch_enabled": bool(settings.twitch_enabled),
             "games": sorted(self._game_names),
             "languages": list(_.languages),
             "labels": self._labels(),
@@ -1374,6 +1375,7 @@ class HeadlessGUI:
         language_changed = False
         proxy_changed = False
         kick_changed = False
+        twitch_enabled_changed = False
         # Settings that are only read when the miner (re)builds its target
         # list. Changing one used to require pressing Reload by hand; now the
         # same inventory refetch the button triggered runs automatically.
@@ -1432,6 +1434,7 @@ class HeadlessGUI:
             "enable_badges_emotes",
             "available_drops_check",
             "kick_enabled",
+            "twitch_enabled",
         ):
             if key in data:
                 value = bool(data[key]) if not isinstance(data[key], str) else (
@@ -1444,6 +1447,8 @@ class HeadlessGUI:
                         reload_changed = True
                     if key == "kick_enabled":
                         kick_changed = True
+                    if key == "twitch_enabled":
+                        twitch_enabled_changed = True
 
         if "priority" in data:
             raw_priority = data["priority"]
@@ -1511,6 +1516,12 @@ class HeadlessGUI:
             if kick is not None:
                 kick.wake()
             self.queue_snapshot("kick")
+        if twitch_enabled_changed:
+            # Wake the Twitch loop: enabling starts an inventory fetch,
+            # disabling parks it in IDLE (see the gate in Twitch._run).
+            self._twitch.change_state(
+                State.INVENTORY_FETCH if settings.twitch_enabled else State.IDLE
+            )
         if reload_changed:
             self._twitch.change_state(State.INVENTORY_FETCH)
         self.queue_snapshot("settings")

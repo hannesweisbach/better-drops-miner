@@ -55,6 +55,32 @@
         <pre id="fatal-error-text" class="log-output"></pre>
       </section>
 
+      <!-- Platforms overview -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Overview</h2>
+          <button class="btn btn-small" type="button" data-goto-tab="settings">Manage connections…</button>
+        </div>
+        <div class="overview-grid">
+          <div class="platform-tile">
+            <div class="platform-head">
+              <span class="platform-name">Twitch</span>
+              <span class="pill" id="ov-twitch-pill">—</span>
+            </div>
+            <div class="platform-status" id="ov-twitch-status">—</div>
+            <div class="muted small" id="ov-twitch-detail">—</div>
+          </div>
+          <div class="platform-tile">
+            <div class="platform-head">
+              <span class="platform-name">Kick</span>
+              <span class="pill" id="ov-kick-pill">—</span>
+            </div>
+            <div class="platform-status" id="ov-kick-status">—</div>
+            <div class="muted small" id="ov-kick-detail">—</div>
+          </div>
+        </div>
+      </section>
+
       <div class="main-grid">
         <div class="main-col">
           <!-- Campaign progress -->
@@ -131,52 +157,17 @@
         </div>
 
         <div class="main-col side-col">
-          <!-- Login -->
+          <!-- Kick overview -->
           <section class="card">
             <div class="card-head">
-              <h2 class="card-title" id="lbl-login-name">Login Form</h2>
-              <span class="pill" id="login-phase-pill">—</span>
+              <h2 class="card-title">Kick</h2>
+              <span class="pill" id="overview-kick-pill">—</span>
             </div>
-            <div class="login-summary">
-              <div>
-                <div class="muted small" id="lbl-login-status">Status</div>
-                <div id="login-status">Logged out</div>
-              </div>
-              <div>
-                <div class="muted small" id="lbl-login-userid">User ID</div>
-                <div id="login-userid">—</div>
-              </div>
-            </div>
-            <div id="login-error" class="alert alert-error hidden"></div>
-
-            <div id="authorization-box" class="device-code hidden">
-              <div class="device-code-label">Authorize this miner on Twitch:</div>
-              <a id="authorize-link" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener noreferrer">Open Twitch authorization page</a>
-              <ol class="auth-steps">
-                <li>Log in to Twitch in the opened tab, if asked.</li>
-                <li>After authorizing, you are redirected to twitch.tv. Copy the <strong>full address</strong> from the address bar (it contains <code>#access_token=…</code>).</li>
-                <li>Paste the full address below and press <strong>Complete login</strong>.</li>
-              </ol>
-              <form id="redirect-form" class="login-form" autocomplete="off">
-                <label for="redirect-url-input">Redirect URL</label>
-                <input id="redirect-url-input" name="redirect_url" type="text" placeholder="https://www.twitch.tv/#access_token=..." spellcheck="false" autocomplete="off">
-                <button type="submit" class="btn btn-primary btn-block" id="redirect-submit-btn">Complete login</button>
-              </form>
-              <div class="muted small">Paste the URL only into this miner. It is sent to your local server and used to obtain your Twitch access token.</div>
-            </div>
-
-            <form id="login-form" class="login-form hidden" autocomplete="off">
-              <label for="login-username" id="lbl-login-username">Username</label>
-              <input id="login-username" name="username" type="text" autocomplete="username" maxlength="25">
-              <label for="login-password" id="lbl-login-password">Password</label>
-              <input id="login-password" name="password" type="password" autocomplete="current-password">
-              <label for="login-token" id="lbl-login-token">2FA code (optional)</label>
-              <input id="login-token" name="token" type="text" autocomplete="one-time-code">
-              <button class="btn btn-primary btn-block" type="submit" id="login-submit-btn">Login</button>
-            </form>
-
-            <div class="login-actions">
-              <button id="invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate token (log out)</button>
+            <div id="overview-kick-status">Disabled</div>
+            <div class="muted small" id="overview-kick-detail">Not watching</div>
+            <div class="list-actions">
+              <button class="btn btn-small" type="button" data-goto-tab="kick">Open Kick tab</button>
+              <button class="btn btn-small" type="button" data-goto-tab="settings">Connections in Settings</button>
             </div>
           </section>
 
@@ -232,28 +223,7 @@
         <div class="muted small" id="kick-channel-pill">Not watching</div>
         <div class="list-actions">
           <button id="kick-refresh-btn" class="btn btn-primary" type="button">Refresh campaigns</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2 class="card-title">Kick login</h2>
-          <span class="pill" id="kick-token-state">No token</span>
-        </div>
-        <p class="muted small">
-          Paste your Kick <code>session_token</code> cookie value (log in at kick.com, then
-          copy it from DevTools → Application → Cookies) and enable Kick below. Watching is
-          stream-less: the miner reports watch events over Kick's viewer WebSocket, so no
-          video is downloaded. Leave empty and save to clear it.
-        </p>
-        <form id="kick-token-form" class="login-form" autocomplete="off">
-          <label for="kick-token-input">Kick session token</label>
-          <input id="kick-token-input" name="kick_session_token" type="password" placeholder="session_token cookie value" spellcheck="false" autocomplete="off">
-          <button type="submit" class="btn btn-primary btn-block" id="kick-token-save-btn">Save token</button>
-        </form>
-        <div class="form-grid">
-          <label for="setting-kick-enabled" class="form-label">Enable Kick drops miner</label>
-          <label class="switch"><input type="checkbox" id="setting-kick-enabled"><span class="slider"></span></label>
+          <button class="btn btn-small" type="button" data-goto-tab="settings">Kick connection in Settings</button>
         </div>
       </div>
 
@@ -271,6 +241,84 @@
     <section id="tab-settings" class="tab-panel" role="tabpanel">
       <div class="settings-grid">
         <div class="settings-col">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title">Connections</h2>
+            </div>
+
+            <div class="card-head">
+              <h3 class="card-title" id="lbl-login-name">Login Form</h3>
+              <span class="pill" id="login-phase-pill">—</span>
+            </div>
+            <div class="form-grid">
+              <label for="setting-twitch-enabled" class="form-label">Enable Twitch drops miner</label>
+              <label class="switch"><input type="checkbox" id="setting-twitch-enabled" checked><span class="slider"></span></label>
+            </div>
+            <div class="login-summary">
+              <div>
+                <div class="muted small" id="lbl-login-status">Status</div>
+                <div id="login-status">Logged out</div>
+              </div>
+              <div>
+                <div class="muted small" id="lbl-login-userid">User ID</div>
+                <div id="login-userid">—</div>
+              </div>
+            </div>
+            <div id="login-error" class="alert alert-error hidden"></div>
+
+            <div id="authorization-box" class="device-code hidden">
+              <div class="device-code-label">Authorize this miner on Twitch:</div>
+              <a id="authorize-link" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener noreferrer">Open Twitch authorization page</a>
+              <ol class="auth-steps">
+                <li>Log in to Twitch in the opened tab, if asked.</li>
+                <li>After authorizing, you are redirected to twitch.tv. Copy the <strong>full address</strong> from the address bar (it contains <code>#access_token=…</code>).</li>
+                <li>Paste the full address below and press <strong>Complete login</strong>.</li>
+              </ol>
+              <form id="redirect-form" class="login-form" autocomplete="off">
+                <label for="redirect-url-input">Redirect URL</label>
+                <input id="redirect-url-input" name="redirect_url" type="text" placeholder="https://www.twitch.tv/#access_token=..." spellcheck="false" autocomplete="off">
+                <button type="submit" class="btn btn-primary btn-block" id="redirect-submit-btn">Complete login</button>
+              </form>
+              <div class="muted small">Paste the URL only into this miner. It is sent to your local server and used to obtain your Twitch access token.</div>
+            </div>
+
+            <form id="login-form" class="login-form hidden" autocomplete="off">
+              <label for="login-username" id="lbl-login-username">Username</label>
+              <input id="login-username" name="username" type="text" autocomplete="username" maxlength="25">
+              <label for="login-password" id="lbl-login-password">Password</label>
+              <input id="login-password" name="password" type="password" autocomplete="current-password">
+              <label for="login-token" id="lbl-login-token">2FA code (optional)</label>
+              <input id="login-token" name="token" type="text" autocomplete="one-time-code">
+              <button class="btn btn-primary btn-block" type="submit" id="login-submit-btn">Login</button>
+            </form>
+
+            <div class="login-actions">
+              <button id="invalidate-btn" class="btn btn-danger-outline" type="button" disabled>Invalidate token (log out)</button>
+            </div>
+
+            <hr class="sep">
+
+            <div class="card-head">
+              <h3 class="card-title">Kick login</h3>
+              <span class="pill" id="kick-token-state">No token</span>
+            </div>
+            <div class="form-grid">
+              <label for="setting-kick-enabled" class="form-label">Enable Kick drops miner</label>
+              <label class="switch"><input type="checkbox" id="setting-kick-enabled"><span class="slider"></span></label>
+            </div>
+            <p class="muted small">
+              Paste your Kick <code>session_token</code> cookie value (log in at kick.com, then
+              copy it from DevTools → Application → Cookies). Watching is
+              stream-less: the miner reports watch events over Kick's viewer WebSocket, so no
+              video is downloaded. Leave empty and save to clear it.
+            </p>
+            <form id="kick-token-form" class="login-form" autocomplete="off">
+              <label for="kick-token-input">Kick session token</label>
+              <input id="kick-token-input" name="kick_session_token" type="password" placeholder="session_token cookie value" spellcheck="false" autocomplete="off">
+              <button type="submit" class="btn btn-primary btn-block" id="kick-token-save-btn">Save token</button>
+            </form>
+          </section>
+
           <section class="card">
             <div class="card-head">
               <h2 class="card-title" id="lbl-settings-general">General</h2>

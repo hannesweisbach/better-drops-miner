@@ -633,15 +633,29 @@
     const kick = state.kick;
     if (!kick) return;
     setText("kick-status", kick.status || "—");
+    const pillText = kick.current_channel
+      ? "Watching"
+      : kick.enabled
+        ? kick.has_token
+          ? "Enabled"
+          : "No token"
+        : "Disabled";
     const statePill = $("kick-state-pill");
-    if (statePill) {
-      statePill.textContent = kick.current_channel
-        ? "Watching"
-        : kick.enabled
-          ? kick.has_token
-            ? "Enabled"
-            : "No token"
-          : "Disabled";
+    if (statePill) statePill.textContent = pillText;
+    // Main-page overview of Kick.
+    setText("overview-kick-status", kick.status || "—");
+    const overviewPill = $("overview-kick-pill");
+    if (overviewPill) overviewPill.textContent = pillText;
+    const overviewDetail = $("overview-kick-detail");
+    if (overviewDetail) {
+      let detail = kick.current_channel ? `Watching kick.com/${kick.current_channel}` : "Not watching";
+      const current = (kick.campaigns || []).find((c) => c.id === kick.current_campaign_id);
+      if (current) {
+        const reward = (current.rewards || []).find((r) => !r.claimed);
+        detail += ` — ${current.name}`;
+        if (reward) detail += ` (${Math.round((reward.progress || 0) * 100)}% of ${reward.required_units} min)`;
+      }
+      overviewDetail.textContent = detail;
     }
     const channelPill = $("kick-channel-pill");
     if (channelPill) {
@@ -757,6 +771,8 @@
     $("setting-claim-notifications").checked = Boolean(settings.claim_notifications);
     const kickEnabled = $("setting-kick-enabled");
     if (kickEnabled) kickEnabled.checked = Boolean(settings.kick_enabled);
+    const twitchEnabled = $("setting-twitch-enabled");
+    if (twitchEnabled) twitchEnabled.checked = Boolean(settings.twitch_enabled);
     $("setting-enable-badges-emotes").checked = Boolean(settings.enable_badges_emotes);
     $("setting-available-drops-check").checked = Boolean(settings.available_drops_check);
 
@@ -1149,6 +1165,7 @@
       ["setting-claim-notifications", "claim_notifications"],
       ["setting-enable-badges-emotes", "enable_badges_emotes"],
       ["setting-available-drops-check", "available_drops_check"],
+      ["setting-twitch-enabled", "twitch_enabled"],
     ];
     for (const [id, key] of toggleMappings) {
       $(id).addEventListener("change", async (event) => {
@@ -1384,6 +1401,11 @@
         if (tab === "inventory") renderInventory();
       });
     }
+    document.querySelectorAll("[data-goto-tab]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelector(`[data-tab="${button.dataset.gotoTab}"]`)?.click();
+      });
+    });
   }
 
   function setupMiscEvents() {

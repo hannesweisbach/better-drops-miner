@@ -665,6 +665,16 @@ class Twitch:
         """
         self.gui.start()
         self.kick.start()
+        # While Twitch is disabled in Settings, don't force a login; poll so
+        # re-enabling (or closing) wakes us up without a missed-event race.
+        while not self.settings.twitch_enabled:
+            if self._state is State.EXIT or self.gui.close_requested:
+                return
+            self.gui.tray.change_icon("idle")
+            self.gui.status.update("Twitch disabled")
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._state_change.wait(), timeout=5)
+            self._state_change.clear()
         auth_state = await self.get_auth()
         await self.websocket.start()
         # NOTE: watch task is explicitly restarted on each new run
@@ -682,7 +692,16 @@ class Twitch:
         channels: Final[OrderedDict[int, Channel]] = self.channels
         self.change_state(State.INVENTORY_FETCH)
         while True:
-            if self._state is State.IDLE:
+            if not self.settings.twitch_enabled and self._state is not State.EXIT:
+                # Disabled mid-run: park in IDLE until re-enabled/exit. Assign
+                # _state directly so change_state doesn't re-set the event
+                # and spin the loop; the wait happens at the loop bottom.
+                self.gui.tray.change_icon("idle")
+                self.gui.status.update("Twitch disabled")
+                self.stop_watching()
+                self._state = State.IDLE
+                self._state_change.clear()
+            elif self._state is State.IDLE:
                 if self.settings.dump:
                     self.gui.close()
                     continue

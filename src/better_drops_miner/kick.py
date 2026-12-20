@@ -726,11 +726,15 @@ class KickMiner:
                 in_progress,
             )
 
+        # Don't mine the same game/reward on both platforms: Kick yields to
+        # Twitch targets (the primary miner) and picks something else.
+        targets = self._twitch_targets()
         candidates = [
             campaign
             for campaign in self._campaigns
             if campaign.active
             and not campaign.finished(self._progress.get(campaign.id))
+            and not self._is_duplicated(campaign, targets)
             and self._is_selected(campaign, rules)
         ]
         candidates.sort(key=sort_key)
@@ -749,6 +753,36 @@ class KickMiner:
         if campaign.category_id is None:
             return []
         return await self._api.live_streams(campaign.category_id)
+
+    def _twitch_targets(self) -> tuple[set[str], set[str]]:
+        """Games/rewards the Twitch miner is currently targeting (casefolded)."""
+        if not self._twitch.settings.twitch_enabled:
+            # wanted_games/inventory keep their last values while Twitch is
+            # parked, so don't let stale targets block Kick campaigns.
+            return set(), set()
+        games = {
+            game.name.strip().casefold()
+            for game in self._twitch.wanted_games
+            if getattr(game, "name", None)
+        }
+        rewards: set[str] = set()
+        for campaign in self._twitch.inventory:
+            if campaign.game.name.strip().casefold() not in games:
+                continue
+            for drop in campaign.drops:
+                for benefit in drop.benefits:
+                    if benefit.name:
+                        rewards.add(benefit.name.strip().casefold())
+        return games, rewards
+
+    def _is_duplicated(
+        self, campaign: KickCampaign, targets: tuple[set[str], set[str]] | None = None
+    ) -> bool:
+        """True if Twitch already covers this Kick campaign's game or a reward."""
+        games, rewards = targets if targets is not None else self._twitch_targets()
+        if campaign.category_name.strip().casefold() in games:
+            return True
+        return any(reward.name.strip().casefold() in rewards for reward in campaign.rewards)
 
     @staticmethod
     def _category_matches(status: KickChannelStatus | None, category_id: int | None) -> bool:
@@ -904,6 +938,13 @@ class KickMiner:
                 if campaign.finished(progress.get(campaign.id)):
                     self._set_status(f"Finished {campaign.name}")
                     self._twitch.print(f"Kick: finished campaign {campaign.name}")
+                    break
+                if self._is_duplicated(campaign):
+                    # Twitch picked this game/reward up since we started.
+                    self._twitch.print(
+                        f"Kick: {campaign.name} is also a Twitch target; stopping Kick watch"
+                    )
+                    self._set_status(f"Skipping {campaign.name} (also on Twitch)")
                     break
 
                 updated_status = await self._api.channel_status(candidate.slug)

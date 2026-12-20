@@ -49,10 +49,10 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 ## Web interface
 
-- **Main**: miner status, campaign/drop progress, selected and watched channels, websocket status, and live output log.
-- **Inventory**: campaign list with progress, rewards, allowed channels, filters, and account link status.
-- **Kick**: Kick status, session token login, campaigns with progress, and the Kick miner toggle.
-- **Settings**: language, game selection (see below), proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and the Priority and Exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
+- **Main**: overview of both miners — Twitch status/progress/channels and a Kick status summary — plus websocket status and the live output log.
+- **Inventory**: Twitch campaign list with progress, rewards, allowed channels, filters, and account link status.
+- **Kick**: Kick status and campaigns with progress.
+- **Settings**: Connections (Twitch login and Kick session token, with an enable toggle per platform), language, game selection (see below), proxy, dark mode, drop claim notifications, badge/emote support, extra available-drops check, and the Priority and Exclude lists. Request timeouts adjust automatically based on observed request timings and failures.
 - **Help**: useful links and token invalidation.
 
 Settings take effect immediately. Changes to the game selection or the advanced options trigger an automatic inventory refetch; a proxy change applies to new requests and reconnects the websockets.
@@ -72,10 +72,10 @@ The **Kick** tab mines Kick drops alongside Twitch, stream-less: Kick's web play
 
 Setup:
 
-1. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into the Kick tab. The token is stored in `settings.json` and never sent back to the browser UI.
-2. Enable “Enable Kick drops miner” in the Kick tab.
+1. Log in at [kick.com](https://kick.com), copy the `session_token` cookie value (DevTools → Application → Cookies), and paste it into **Settings → Connections**. The token is stored in `settings.json` and never sent back to the browser UI.
+2. Enable “Enable Kick drops miner” in the same Connections card.
 
-Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. The picked channel is “watched” over the viewer websocket until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Note Kick credits only one stream per account at a time, so don't watch Kick in a browser/app on the same account while mining.
+Campaigns and progress are fetched from Kick's API (`/api/v1/drops/campaigns` and `/api/v1/drops/progress`); target selection uses the same [game selection](#game-selection) as Twitch. If Twitch is already targeting the same game or reward, Kick skips that campaign (and stops a watch that becomes duplicated). The picked channel is “watched” over the viewer websocket until the campaign finishes (per the progress API), the channel goes offline or changes category, or Kick is disabled. Note Kick credits only one stream per account at a time, so don't watch Kick in a browser/app on the same account while mining.
 
 Inspired by [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDropsMiner).
 
@@ -83,7 +83,7 @@ Inspired by [HyperBeats' KickDropsMiner](https://github.com/HyperBeats/KickDrops
 
 The original Android app OAuth device flow is no longer accepted by Twitch, so the web UI uses the implicit authorization flow:
 
-1. On startup, the login panel shows an **Open Twitch authorization page** link.
+1. On startup, the **Settings → Connections** card shows an **Open Twitch authorization page** link.
 2. Authorize the application in your browser. Twitch redirects to `https://www.twitch.tv/` with an access token in the URL fragment (`#access_token=...`).
 3. Copy the complete redirected address from the browser's address bar and paste it into **Redirect URL**, then press **Complete login**.
 4. The miner validates the token and stores the session in `cookies.jar` inside the data directory.
