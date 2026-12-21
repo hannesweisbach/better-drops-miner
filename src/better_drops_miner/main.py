@@ -148,6 +148,7 @@ async def _async_main(
     launch_args: LaunchArgs,
     on_started: Callable[[Any, asyncio.AbstractEventLoop], None] | None = None,
 ) -> int:
+    from . import systemd
     from .exceptions import CaptchaRequired
     from .translate import _
     from .twitch import Twitch
@@ -156,6 +157,7 @@ async def _async_main(
     client = Twitch(settings)
     # the Output card's messages go to stdout too
     client.gui.output.echo = True
+    client.gui.output.echo_timestamps = not systemd.journal_stream()
     loop = asyncio.get_running_loop()
     if sys.platform != "win32":
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -187,6 +189,12 @@ async def _async_main(
         loop.run_in_executor(None, _open_browser, client.gui.url())
     if on_started is not None:
         on_started(client, loop)
+    # under systemd (Type=notify): ready once the web UI answers, then keep STATUS= current
+    notifier = systemd.Notifier.from_env()
+    status_task: asyncio.Task[None] | None = None
+    if notifier is not None:
+        notifier.send(READY="1", STATUS=systemd.status_text(client.gui))
+        status_task = loop.create_task(systemd.report_status(client.gui, notifier))
 
     try:
         await client.run()
@@ -226,6 +234,11 @@ async def _async_main(
 
     # Wait for an explicit close request (web UI button or signal).
     await client.gui.wait_until_closed()
+    if status_task is not None:
+        status_task.cancel()
+        await asyncio.gather(status_task, return_exceptions=True)
+    if notifier is not None:
+        notifier.send(STOPPING="1", STATUS="Stopping")
 
     # Save the application state after the user closes the window,
     # because settings can still be altered in the meantime.
@@ -235,6 +248,8 @@ async def _async_main(
         logging.getLogger("TwitchDrops").exception("Failed to save application state")
     await client.gui.stop_server()
     client.gui.close_window()
+    if notifier is not None:
+        notifier.close()
     return exit_status
 
 

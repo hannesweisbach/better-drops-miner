@@ -67,6 +67,29 @@ Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `S
 
 The miner's messages (the **Log** tab's output) are also printed to stdout; log records (`-v`) go to stderr.
 
+## Linux service (systemd)
+
+[`packaging/systemd/`](packaging/systemd/) has two unit files. Each file starts with its install commands.
+
+- **[`user/`](packaging/systemd/user/better-drops-miner.service)**: a user service for a `pipx install better-drops-miner`. The data goes to `~/.local/state/better-drops-miner`. Run `loginctl enable-linger $USER` to keep it running while you are logged out.
+- **[`system/`](packaging/systemd/system/better-drops-miner.service)**: a system service for a server, installed in a venv in `/opt/better-drops-miner`. It runs as a temporary user (`DynamicUser`) with sandboxing, and the data goes to `/var/lib/better-drops-miner`. It cannot read home directories, so Kick's **Import from browser** finds no cookies: paste the token instead.
+
+Under systemd, the miner:
+
+- tells systemd that it is ready when the web UI answers (`Type=notify`);
+- shows its state in `systemctl status`: the status line and the drop being mined, or "Login required";
+- writes its messages to the journal (`journalctl --user -u better-drops-miner`, or without `--user` for the system service), without its own timestamps.
+
+`systemctl stop` saves the settings and stops the miner. `Restart=on-failure` starts it again if the process dies, but not after you stop it from the web UI. After a fatal error the miner does not exit: the web server stays up so you can read the error (see [Notes](#notes)), and `systemctl status` shows "Terminated". Run `systemctl restart` to start it again.
+
+The web UI has no password. Keep the default `--host 127.0.0.1`, and connect from another machine through SSH:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 your-server
+```
+
+Then open <http://127.0.0.1:8080> locally. The Twitch login works through the tunnel as well.
+
 ## Web interface
 
 - **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and one channel list for Twitch and Kick (filter by platform). Select a Twitch channel and press **Switch** to watch it; Kick lists the channels it checked for its current campaign. ☆ makes a channel a favourite, 🚫 blocks it.

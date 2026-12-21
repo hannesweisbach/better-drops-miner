@@ -465,19 +465,26 @@ class ConsoleOutput:
         self._seq: int = 0
         # also write the miner's messages to stdout (set by the entrypoint)
         self.echo: bool = False
+        # the systemd journal stamps every line itself
+        self.echo_timestamps: bool = True
 
     def print(self, message: str, *, echo: bool = True) -> None:
         stamp = datetime.now().strftime("%X")
-        if "\n" in message:
-            message = message.replace("\n", f"\n{stamp}: ")
+        text = message
+        if "\n" in text:
+            text = text.replace("\n", f"\n{stamp}: ")
         self._seq += 1
-        entry = {"id": self._seq, "time": stamp, "text": f"{stamp}: {message}"}
+        entry = {"id": self._seq, "time": stamp, "text": f"{stamp}: {text}"}
         self.logs.append(entry)
         self._gui.publish_now("log", entry)
         if echo and self.echo:
             # A closed or broken stdout must never stop the miner.
             with suppress(Exception):
-                print(entry["text"], file=sys.stdout, flush=True)
+                print(
+                    entry["text"] if self.echo_timestamps else message,
+                    file=sys.stdout,
+                    flush=True,
+                )
 
     def snapshot(self) -> list[dict[str, Any]]:
         return list(self.logs)
