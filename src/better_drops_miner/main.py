@@ -10,6 +10,7 @@ import signal
 import sys
 import traceback
 import warnings
+import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
 
@@ -25,6 +26,7 @@ class ParsedArgs(argparse.Namespace):
     _debug_gql: bool
     log: bool
     dump: bool
+    gui: bool
     web_host: str
     web_port: int
     data_dir: str | None
@@ -69,6 +71,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--log", action="store_true")
     parser.add_argument("--dump", action="store_true")
     parser.add_argument(
+        "--gui",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Open the web UI in the default browser once the server is up (default: on)",
+    )
+    parser.add_argument(
         "--host",
         dest="web_host",
         default="127.0.0.1",
@@ -95,6 +103,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--debug-gql", dest="_debug_gql", action="store_true", help=argparse.SUPPRESS
     )
     return parser
+
+
+def _open_browser(url: str) -> None:
+    try:
+        opened = webbrowser.open(url)
+    except Exception:
+        opened = False
+    if not opened:
+        print(f"Could not open a browser; open {url} yourself.", file=sys.stderr, flush=True)
 
 
 async def _async_main(settings: Settings, launch_args: LaunchArgs) -> int:
@@ -131,6 +148,10 @@ async def _async_main(settings: Settings, launch_args: LaunchArgs) -> int:
     print(f"Better Drops Miner v{__version__}", flush=True)
     print(f"Web UI: {client.gui.url()}", flush=True)
     print("Press Ctrl+C or use the web UI to stop the server.", flush=True)
+    if launch_args.gui and not launch_args.dump:
+        # webbrowser.open can block (it may wait for a terminal browser), so it
+        # runs off the event loop; a missing browser is not an error.
+        loop.run_in_executor(None, _open_browser, client.gui.url())
 
     try:
         await client.run()

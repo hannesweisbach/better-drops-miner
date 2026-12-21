@@ -28,11 +28,13 @@ drops-miner
 python3 -m better_drops_miner
 ```
 
-Then open <http://127.0.0.1:8080> in a browser.
+The web UI opens in your default browser once the server is up (pass `--no-gui` to skip that); it is at <http://127.0.0.1:8080> by default.
 
 Options:
 
 ```text
+--gui / --no-gui    Open the web UI in the default browser once the server is up
+                   (default: --gui)
 --host HOST        Web UI bind address (default: 127.0.0.1)
 --port PORT        Web UI port (default: 8080; 0 picks a free port)
 --data-dir DIR     Directory for settings, cookies, caches, and logs
