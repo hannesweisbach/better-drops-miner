@@ -28,3 +28,6 @@ settings.json
 .idea/
 .vscode/
 .DS_Store
+
+# Windows build
+packaging/windows/icon.ico

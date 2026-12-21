@@ -1,0 +1,67 @@
+name: Windows executable
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install ".[tray]" pyinstaller
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = python -c "from importlib.metadata import version; print(version('better-drops-miner'))"
+          if ("${{ github.ref_name }}" -ne "v$version") {
+            throw "Tag ${{ github.ref_name }} does not match the package version v$version"
+          }
+
+      - name: Build
+        run: |
+          python packaging/windows/make_icon.py
+          pyinstaller --noconfirm packaging/windows/better-drops-miner.spec
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $data = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\bdm-data"
+          $proc = Start-Process -FilePath dist\BetterDropsMiner.exe -PassThru `
+            -ArgumentList "--no-tray", "--no-gui", "--port", "18080", "--data-dir", "`"$data`""
+          $up = $false
+          for ($i = 0; $i -lt 60 -and -not $up; $i++) {
+            try { Invoke-RestMethod http://127.0.0.1:18080/api/state | Out-Null; $up = $true }
+            catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $up) { Get-Content "$data\console.log" -ErrorAction SilentlyContinue; throw "The web server did not start" }
+          $index = Invoke-WebRequest http://127.0.0.1:18080/ -UseBasicParsing
+          if ($index.StatusCode -ne 200) { throw "The web UI did not load" }
+          Invoke-RestMethod -Method Post http://127.0.0.1:18080/api/close | Out-Null
+          if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw "The miner did not exit after /api/close" }
+          Get-Content "$data\console.log"
+          if (-not (Test-Path "$data\settings.json")) { throw "settings.json was not written" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BetterDropsMiner
+          path: dist/BetterDropsMiner.exe
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/BetterDropsMiner.exe --title "${{ github.ref_name }}" --generate-notes

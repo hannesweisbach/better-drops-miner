@@ -12,7 +12,7 @@ import traceback
 import warnings
 import webbrowser
 from pathlib import Path
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 from .version import __version__
 
@@ -27,6 +27,7 @@ class ParsedArgs(argparse.Namespace):
     log: bool
     dump: bool
     gui: bool
+    tray: bool | None
     web_host: str
     web_port: int
     data_dir: str | None
@@ -77,6 +78,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Open the web UI in the default browser once the server is up (default: on)",
     )
     parser.add_argument(
+        "--tray",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Run from a system tray icon that opens the web UI and starts or stops"
+            " the server (default: on in the Windows executable, off otherwise)"
+        ),
+    )
+    parser.add_argument(
         "--host",
         dest="web_host",
         default="127.0.0.1",
@@ -114,7 +124,30 @@ def _open_browser(url: str) -> None:
         print(f"Could not open a browser; open {url} yourself.", file=sys.stderr, flush=True)
 
 
-async def _async_main(settings: Settings, launch_args: LaunchArgs) -> int:
+def _is_frozen() -> bool:
+    """True in the PyInstaller executable."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _redirect_missing_output(data_dir: Path) -> None:
+    """A windowed executable has no stdout/stderr: write them to console.log instead."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        log = open(data_dir / "console.log", "w", encoding="utf8", buffering=1)
+    except OSError:
+        return
+    if sys.stdout is None:
+        sys.stdout = log
+    if sys.stderr is None:
+        sys.stderr = log
+
+
+async def _async_main(
+    settings: Settings,
+    launch_args: LaunchArgs,
+    on_started: Callable[[Any, asyncio.AbstractEventLoop], None] | None = None,
+) -> int:
     from .exceptions import CaptchaRequired
     from .translate import _
     from .twitch import Twitch
@@ -152,6 +185,8 @@ async def _async_main(settings: Settings, launch_args: LaunchArgs) -> int:
         # webbrowser.open can block (it may wait for a terminal browser), so it
         # runs off the event loop; a missing browser is not an error.
         loop.run_in_executor(None, _open_browser, client.gui.url())
+    if on_started is not None:
+        on_started(client, loop)
 
     try:
         await client.run()
@@ -217,11 +252,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     # because their paths are computed at import time.
     if args.data_dir:
         data_dir = Path(args.data_dir).expanduser().resolve()
+    elif os.environ.get("DROPS_MINER_DATA_DIR"):
+        data_dir = Path(os.environ["DROPS_MINER_DATA_DIR"]).expanduser().resolve()
+    elif _is_frozen():
+        # portable: keep the data next to the executable, wherever it is started from
+        data_dir = Path(sys.executable).resolve().parent
     else:
-        data_dir = Path(
-            os.environ.get("DROPS_MINER_DATA_DIR") or Path.cwd()
-        ).expanduser().resolve()
+        data_dir = Path.cwd().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
+    _redirect_missing_output(data_dir)
+    if args.tray is None:
+        args.tray = _is_frozen()
+    if args.dump:
+        # --dump records and exits: nothing for a tray to control
+        args.tray = False
     os.environ["DROPS_MINER_DATA_DIR"] = str(data_dir)
 
     try:
@@ -277,16 +321,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     success, file = lock_file(LOCK_PATH)
     if not success:
         file.close()
-        print(
-            "Another instance of Better Drops Miner is already running.",
-            file=sys.stderr,
-        )
+        message = "Another instance of Better Drops Miner is already running."
+        if launch_args.tray:
+            from .tray import show_error
+
+            show_error(message)
+        else:
+            print(message, file=sys.stderr)
         return 3
 
     try:
+        if launch_args.tray:
+            return _run_tray(settings, launch_args)
         return asyncio.run(_async_main(settings, launch_args))
     finally:
         file.close()
+
+
+def _run_tray(settings: Settings, launch_args: LaunchArgs) -> int:
+    from .tray import TrayApp, TrayUnavailable, show_error
+
+    def run_server(on_started: Callable[[Any, asyncio.AbstractEventLoop], None]) -> int:
+        try:
+            return asyncio.run(_async_main(settings, launch_args, on_started))
+        finally:
+            # open the browser on the first start only; the tray opens it after that
+            launch_args.gui = False
+
+    try:
+        return TrayApp(run_server).run()
+    except TrayUnavailable as exc:
+        show_error(str(exc))
+        return 2
 
 
 if __name__ == "__main__":

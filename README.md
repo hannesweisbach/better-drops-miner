@@ -1,6 +1,16 @@
 # Better Drops Miner (headless web UI)
 
-A headless Twitch and Kick drops miner with a local web interface served by the miner process. It needs no desktop or display, so you can run it on a server.
+A headless Twitch and Kick drops miner with a local web interface served by the miner process. It needs no desktop or display, so you can run it on a server. On Windows it also comes as a single executable with a tray icon.
+
+## Windows
+
+Download `BetterDropsMiner.exe` from the [latest release](https://github.com/hannesweisbach/better-drops-miner/releases/latest) and run it. Nothing needs to be installed.
+
+- The miner runs in the background, with a tray icon. The web UI opens in your browser once the server is up.
+- Tray menu: **Open web UI** (also a double-click on the icon), **Stop server** / **Start server**, and **Quit**. The icon shows the miner's state, and its tooltip shows the drop being mined. Drop claim notifications appear as Windows notifications when enabled.
+- Settings, cookies and logs are kept next to the executable, so put it in a folder of its own. Output that would go to a console is written to `console.log` there.
+- The executable is not code-signed, so Windows SmartScreen warns about it on the first start: choose **More info** → **Run anyway**.
+- The command-line options below work as well, e.g. `BetterDropsMiner.exe --no-tray` runs without the tray icon.
 
 ## Installation
 
@@ -17,6 +27,8 @@ For development, install in editable mode with the test dependencies:
 ```bash
 pip install -e ".[dev]"
 ```
+
+The tray icon (`--tray`) needs the optional `tray` extra (pystray and Pillow): `pip install ".[tray]"`.
 
 ## Usage
 
@@ -35,10 +47,13 @@ Options:
 ```text
 --gui / --no-gui    Open the web UI in the default browser once the server is up
                    (default: --gui)
+--tray / --no-tray  Run from a system tray icon that opens the web UI and starts or
+                   stops the server (default: on in the Windows executable, off
+                   otherwise; needs the "tray" extra)
 --host HOST        Web UI bind address (default: 127.0.0.1)
 --port PORT        Web UI port (default: 8080; 0 picks a free port)
 --data-dir DIR     Directory for settings, cookies, caches, and logs
-                   (default: current directory)
+                   (default: current directory; next to the Windows executable)
 -v                 Increase logging verbosity (repeat up to 4 times)
 --log              Write logs to log.txt in the data directory
 --dump             Record raw Twitch responses to dump.dat and exit
@@ -136,9 +151,19 @@ src/better_drops_miner/
 tests/
 ```
 
+### Building the Windows executable
+
+The `Windows executable` workflow builds `BetterDropsMiner.exe` with PyInstaller on a Windows runner and smoke-tests it. Pushing a tag `v<version>` (matching `version.py`) attaches the executable to a GitHub release; running the workflow by hand leaves it as a build artifact. To build locally on Windows:
+
+```bash
+pip install ".[tray]" pyinstaller
+python packaging/windows/make_icon.py
+pyinstaller packaging/windows/better-drops-miner.spec
+```
+
 ## Notes
 
-- This port keeps the original engine behavior and focuses on headless operation. There is no system tray: drop claim notifications are delivered as in-browser toasts when enabled.
+- This port keeps the original engine behavior and focuses on headless operation. Drop claim notifications are delivered as in-browser toasts when enabled, and as tray notifications with `--tray`.
 - Images and rewards are loaded directly from Twitch CDN URLs in the browser.
 - If the miner terminates with a fatal error, the web server stays up so the error and log can be inspected. Close it with **Stop server** or a signal.
 

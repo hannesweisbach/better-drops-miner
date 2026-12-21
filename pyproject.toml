@@ -35,6 +35,11 @@ dependencies = [
 dev = [
     "pytest>=8.0",
 ]
+# the tray icon (--tray), bundled in the Windows executable
+tray = [
+    "pystray>=0.19",
+    "Pillow>=10",
+]
 
 [project.scripts]
 drops-miner = "better_drops_miner.main:main"

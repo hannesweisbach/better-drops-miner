@@ -11,7 +11,7 @@ from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from aiohttp import web
 from yarl import URL
@@ -749,6 +749,15 @@ class Tray:
         self.title: str = WINDOW_TITLE
         self.notifications: deque[dict[str, Any]] = deque(maxlen=50)
         self._notif_seq: int = 0
+        # a real tray icon (--tray) listens here: ("state", None) or ("notification", entry)
+        self.listener: Callable[[str, dict[str, Any] | None], None] | None = None
+
+    def _emit(self, kind: str, entry: dict[str, Any] | None = None) -> None:
+        if (listener := self.listener) is not None:
+            try:
+                listener(kind, entry)
+            except Exception:
+                logger.debug("Tray listener failed", exc_info=True)
 
     def _shorten(self, text: str, by_len: int, min_len: int) -> str:
         if (text_len := len(text)) <= min_len + 3 or by_len <= 0:
@@ -784,12 +793,14 @@ class Tray:
         except Exception:
             self.title = WINDOW_TITLE
         self._gui.queue_snapshot("process")
+        self._emit("state")
 
     def change_icon(self, state: str) -> None:
         if state not in self.ALLOWED_STATES:
             raise ValueError("Invalid icon state")
         self.icon_state = state
         self._gui.queue_snapshot("process")
+        self._emit("state")
 
     def restore(self) -> None:
         # No tray exists in the headless version.
@@ -810,6 +821,7 @@ class Tray:
         }
         self.notifications.append(entry)
         self._gui.publish_now("notification", entry)
+        self._emit("notification", entry)
         return None
 
     def snapshot(self) -> dict[str, Any]:
