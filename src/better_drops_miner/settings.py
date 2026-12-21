@@ -9,7 +9,7 @@ from yarl import URL
 
 from .utils import json_load, json_save, merge_json
 from .constants import (
-    SETTINGS_PATH, DEFAULT_LANG, CampaignOrder, GameSelection, PriorityMode
+    SETTINGS_PATH, DEFAULT_LANG, CampaignOrder, ChannelOrder, GameSelection, PriorityMode
 )
 
 if TYPE_CHECKING:
@@ -26,6 +26,12 @@ class SettingsFile(TypedDict):
     priority: list[str]
     game_selection: GameSelection
     campaign_order: CampaignOrder
+    # favourite channels (ordered, watched first) and blocked channels (never
+    # watched), matched by name on Twitch and Kick alike
+    favourite_channels: list[str]
+    blocked_channels: set[str]
+    favourites_only: bool
+    channel_order: ChannelOrder
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool
@@ -42,6 +48,10 @@ default_settings: SettingsFile = {
     "language": DEFAULT_LANG,
     "game_selection": GameSelection.SELECTED,
     "campaign_order": CampaignOrder.AS_LISTED,
+    "favourite_channels": [],
+    "blocked_channels": set(),
+    "favourites_only": False,
+    "channel_order": ChannelOrder.MOST_VIEWERS,
     "claim_notifications": True,
     "enable_badges_emotes": False,
     "available_drops_check": False,
@@ -119,6 +129,10 @@ class Settings:
     priority: list[str]
     game_selection: GameSelection
     campaign_order: CampaignOrder
+    favourite_channels: list[str]
+    blocked_channels: set[str]
+    favourites_only: bool
+    channel_order: ChannelOrder
     claim_notifications: bool
     enable_badges_emotes: bool
     available_drops_check: bool

@@ -22,7 +22,7 @@ from .webgui import HeadlessGUI
 from .channel import Channel
 from .websocket import WebsocketPool
 from .inventory import DropsCampaign
-from .selection import GameRules
+from .selection import ChannelRules, GameRules
 from .exceptions import (
     ExitRequest,
     GQLException,
@@ -426,6 +426,10 @@ class Twitch:
         self.wanted_games: list[Game] = []
         # set by the web UI: write dump.dat on the next inventory fetch
         self._dump_requested: bool = False
+        # favourite/blocked channels; rebuilt from the settings on every games update
+        self.channel_rules: ChannelRules = ChannelRules(settings)
+        # favourite channel name -> (id, login, display name), None if unknown to Twitch
+        self._favourite_ids: dict[str, tuple[int, str, str | None] | None] = {}
         self.inventory: list[DropsCampaign] = []
         self._drops: dict[str, TimedDrop] = {}
         self._campaigns: dict[str, DropsCampaign] = {}
@@ -635,10 +639,84 @@ class Twitch:
         return self.wanted_games.index(game)
 
     @staticmethod
-    def _viewers_key(channel: Channel) -> int:
-        if (viewers := channel.viewers) is not None:
-            return viewers
-        return -1
+    def channel_names(channel: Channel) -> tuple[str, str]:
+        """The names a channel can be listed by in the favourite/blocked lists."""
+        return (channel._login, channel.name)
+
+    def _switch_key(self, channel: Channel) -> tuple[int, bool, int]:
+        """
+        Lower is better: the game's priority, then ACL-based channels, then favourites.
+        Viewer counts are left out on purpose: they change all the time and
+        must not make the miner hop between channels of the same game.
+        """
+        return (
+            self.get_priority(channel),
+            not channel.acl_based,
+            self.channel_rules.preference(*self.channel_names(channel)),
+        )
+
+    def channel_sort_key(self, channel: Channel) -> tuple[Any, ...]:
+        """The order channels are considered in: _switch_key, then viewers."""
+        rules = self.channel_rules
+        return (
+            self.get_priority(channel),
+            not channel.acl_based,
+            *rules.sort_key(*self.channel_names(channel), viewers=channel.viewers),
+        )
+
+    def _unsubscribe_channels(self, channels: abc.Iterable[Channel]) -> None:
+        topics: list[str] = []
+        for channel in channels:
+            topics.append(WebsocketTopic.as_str("Channel", "StreamState", channel.id))
+            topics.append(WebsocketTopic.as_str("Channel", "StreamUpdate", channel.id))
+        if topics:
+            self.websocket.remove_topics(topics)
+
+    async def _resolve_favourites(self, names: list[str]) -> None:
+        """Look up the Twitch ids of favourite channels that weren't looked up yet."""
+        missing = [name for name in names if name not in self._favourite_ids]
+        for names_chunk in chunk(missing, 20):
+            ops: list[GQLOperation] = [
+                GQL_QUERIES["GetStreamInfo"].with_variables({"channel": name})
+                for name in names_chunk
+            ]
+            responses = await self.gql_request(ops)
+            for name, response in zip(names_chunk, responses):
+                data = response.get("data") if isinstance(response, dict) else None
+                user = data.get("user") if isinstance(data, dict) else None
+                if isinstance(user, dict) and user.get("id") is not None:
+                    self._favourite_ids[name] = (
+                        int(user["id"]), str(user.get("login") or name), user.get("displayName")
+                    )
+                else:
+                    self._favourite_ids[name] = None
+                    logger.info(f"Favourite channel not found on Twitch: {name}")
+
+    async def favourite_channels(self, known: abc.Iterable[Channel]) -> set[Channel]:
+        """
+        Favourite channels missing from known, with their online status checked.
+
+        The game directory lists only the biggest channels of a game, so
+        favourites are looked up by name; like ACL channels, they stay in the
+        channel list while offline, to be switched to when they go live.
+        """
+        names = self.channel_rules.favourites
+        if not names:
+            return set()
+        try:
+            await self._resolve_favourites(names)
+        except (GQLException, MinerException) as exc:
+            logger.warning(f"Favourite channels lookup failed: {exc}")
+        known_ids = {channel.id for channel in known}
+        favourites: set[Channel] = set()
+        for name in names:
+            entry = self._favourite_ids.get(name)
+            if entry is None or entry[0] in known_ids:
+                continue
+            channel_id, login, display_name = entry
+            favourites.add(Channel(self, id=channel_id, login=login, display_name=display_name))
+        await self.bulk_check_online(favourites)
+        return favourites
 
     def request_dump(self) -> bool:
         """
@@ -761,6 +839,7 @@ class Twitch:
                                 await drop.claim()
                 # figure out which games we want, in the configured order
                 self.wanted_games.clear()
+                self.channel_rules = ChannelRules(self.settings)
                 rules = GameRules(self.settings)
                 next_hour = datetime.now(timezone.utc) + timedelta(hours=1)
                 sorted_campaigns: list[DropsCampaign] = sorted(
@@ -791,6 +870,8 @@ class Twitch:
                         for channel in channels.values()
                         if (
                             not channel.acl_based  # aren't ACL-based
+                            # aren't favourites
+                            and not self.channel_rules.is_favourite(*self.channel_names(channel))
                             and (
                                 channel.offline  # and are offline
                                 # or online but aren't streaming the game we want anymore
@@ -800,19 +881,11 @@ class Twitch:
                     ]
                 full_cleanup = False
                 if to_remove_channels:
-                    to_remove_topics: list[str] = []
-                    for channel in to_remove_channels:
-                        to_remove_topics.append(
-                            WebsocketTopic.as_str("Channel", "StreamState", channel.id)
-                        )
-                        to_remove_topics.append(
-                            WebsocketTopic.as_str("Channel", "StreamUpdate", channel.id)
-                        )
-                    self.websocket.remove_topics(to_remove_topics)
+                    self._unsubscribe_channels(to_remove_channels)
                     for channel in to_remove_channels:
                         del channels[channel.id]
                         channel.remove()
-                    del to_remove_channels, to_remove_topics
+                    del to_remove_channels
                 if self.wanted_games:
                     self.change_state(State.CHANNELS_FETCH)
                 else:
@@ -850,32 +923,42 @@ class Twitch:
                     # for every campaign without an ACL, for it's game,
                     # add a list of live channels with drops enabled
                     new_channels.update(await self.get_live_streams(game, drops_enabled=True))
-                # sort them descending by viewers, by priority and by game priority
-                # NOTE: Viewers sort also ensures ONLINE channels are sorted to the top
-                # NOTE: We can drop using the set now, because there's no more channels being added
+                # favourite channels the directory didn't list
+                new_channels.update(await self.favourite_channels(new_channels))
+                # drop blocked channels (and non-favourites, when watching favourites only)
+                channel_rules = self.channel_rules
+                to_remove_channels = [
+                    channel
+                    for channel in new_channels
+                    if not channel_rules.allows(*self.channel_names(channel))
+                ]
+                new_channels.difference_update(to_remove_channels)
+                # sort them by game priority, ACL, favourites and viewers
+                # NOTE: offline channels have no game, so they end up at the bottom
                 ordered_channels: list[Channel] = sorted(
-                    new_channels, key=self._viewers_key, reverse=True
+                    new_channels, key=self.channel_sort_key
                 )
-                ordered_channels.sort(key=lambda ch: ch.acl_based, reverse=True)
-                ordered_channels.sort(key=self.get_priority)
                 # ensure that we won't end up with more channels than we can handle
                 # NOTE: we trim from the end because that's where the non-priority,
-                # offline (or online but low viewers) channels end up
-                to_remove_channels = ordered_channels[MAX_CHANNELS:]
-                ordered_channels = ordered_channels[:MAX_CHANNELS]
+                # offline (or online but low viewers) channels end up; favourites
+                # are kept, even offline, so a favourite going live is noticed
+                favourite_channels = [
+                    channel
+                    for channel in ordered_channels
+                    if channel_rules.is_favourite(*self.channel_names(channel))
+                ][:MAX_CHANNELS]
+                other_channels = [
+                    channel for channel in ordered_channels if channel not in favourite_channels
+                ]
+                kept = set(favourite_channels)
+                kept.update(other_channels[:MAX_CHANNELS - len(favourite_channels)])
+                to_remove_channels.extend(ch for ch in ordered_channels if ch not in kept)
+                ordered_channels = [ch for ch in ordered_channels if ch in kept]
                 if to_remove_channels:
                     # tracked channels and gui were cleared earlier, so no need to do it here
                     # just make sure to unsubscribe from their topics
-                    to_remove_topics = []
-                    for channel in to_remove_channels:
-                        to_remove_topics.append(
-                            WebsocketTopic.as_str("Channel", "StreamState", channel.id)
-                        )
-                        to_remove_topics.append(
-                            WebsocketTopic.as_str("Channel", "StreamUpdate", channel.id)
-                        )
-                    self.websocket.remove_topics(to_remove_topics)
-                    del to_remove_channels, to_remove_topics
+                    self._unsubscribe_channels(to_remove_channels)
+                del to_remove_channels, favourite_channels, other_channels, kept
                 # set our new channel list
                 for channel in ordered_channels:
                     channels[channel.id] = channel
@@ -942,7 +1025,7 @@ class Twitch:
                     # for a switch (including the watching one)
                     # NOTE: we need to sort the channels every time because one channel
                     # can end up streaming any game - channels aren't game-tied
-                    for channel in sorted(channels.values(), key=self.get_priority):
+                    for channel in sorted(channels.values(), key=self.channel_sort_key):
                         if self.should_switch(channel):
                             new_watching = channel
                             break
@@ -1102,6 +1185,9 @@ class Twitch:
         # exit early if stream is offline
         if not channel.online:
             return False
+        # blocked channels (or non-favourites, with favourites only) are never watched
+        if not self.channel_rules.allows(*self.channel_names(channel)):
+            return False
         for campaign in self.inventory:
             if (
                 campaign.can_earn(channel)  # let the campaign do the "special games" check
@@ -1126,15 +1212,10 @@ class Twitch:
         watching_channel = self.watching_channel.get_with_default(None)
         if watching_channel is None or not self.can_watch(watching_channel):
             return True
-        channel_order = self.get_priority(channel)
-        watching_order = self.get_priority(watching_channel)
-        return (
-            # this channel's game is higher order than the watching one's
-            channel_order < watching_order
-            or channel_order == watching_order  # or the order is the same
-            # and this channel is ACL-based and the watching channel isn't
-            and channel.acl_based > watching_channel.acl_based
-        )
+        # switch if this channel's game is higher order than the watching one's,
+        # or the order is the same and this channel is ACL-based and the
+        # watching one isn't, or both are and this one is a better favourite
+        return self._switch_key(channel) < self._switch_key(watching_channel)
 
     def watch(self, channel: Channel, *, update_status: bool = True):
         self.gui.tray.change_icon("active")

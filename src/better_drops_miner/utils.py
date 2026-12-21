@@ -24,7 +24,9 @@ from typing import Any, Literal, Callable, Generic, Mapping, TypeVar, ParamSpec,
 from yarl import URL
 
 from .exceptions import ExitRequest, ReloadRequest
-from .constants import IS_PACKAGED, JsonType, CampaignOrder, GameSelection, PriorityMode
+from .constants import (
+    IS_PACKAGED, JsonType, CampaignOrder, ChannelOrder, GameSelection, PriorityMode
+)
 from .constants import _resource_path as resource_path  # noqa
 
 
@@ -208,6 +210,7 @@ SERIALIZE_ENV: dict[str, Callable[[Any], object]] = {
     "PriorityMode": _enum_or_missing(PriorityMode),
     "GameSelection": _enum_or_missing(GameSelection),
     "CampaignOrder": _enum_or_missing(CampaignOrder),
+    "ChannelOrder": _enum_or_missing(ChannelOrder),
     "datetime": lambda d: datetime.fromtimestamp(d, timezone.utc),
 }
 

@@ -23,7 +23,9 @@
       finished: false,
     },
     platformTab: "twitch",
+    channelPlatform: "all",
     gameSelected: null,
+    nameSelected: { favourite_channels: null, blocked_channels: null },
     eventSource: null,
     shuttingDown: false,
     sseOpenedOnce: false,
@@ -474,78 +476,177 @@
     );
   }
 
-  function renderChannels() {
-    const tbody = $("channels-tbody");
-    const data = state.channels || { list: [] };
-    tbody.replaceChildren();
-    const items = data.list || [];
-    $("channels-count").textContent = `${data.count ?? items.length}`;
-    if (!items.length) {
-      tbody.append(
-        h("tr", {}, h("td", { colspan: "6", class: "empty-cell", text: "No channels." }))
-      );
+  // Mirrors selection.channel_key: case-insensitive, without @ or the page address.
+  function channelKey(name) {
+    let text = String(name || "").trim();
+    if (text.includes("/")) text = text.replace(/\/+$/, "").split("/").pop();
+    return text.replace(/^@+/, "").trim().toLowerCase();
+  }
+
+  // Mirrors selection.ChannelRules (the lists are shared by Twitch and Kick).
+  function channelRules() {
+    const settings = state.settings || {};
+    const favourites = (settings.favourite_channels || []).map(channelKey);
+    const blocked = new Set((settings.blocked_channels || []).map(channelKey));
+    return {
+      favourites,
+      blocked,
+      isFavourite: (...names) => names.some((n) => favourites.includes(channelKey(n))),
+      isBlocked: (...names) => names.some((n) => blocked.has(channelKey(n))),
+    };
+  }
+
+  function channelRows() {
+    const settings = state.settings || {};
+    const kick = state.kick || {};
+    const twitchRows =
+      settings.twitch_enabled === false
+        ? []
+        : ((state.channels && state.channels.list) || []).map((ch) => ({
+            ...ch,
+            platform: "twitch",
+          }));
+    const kickRows = kick.enabled
+      ? (kick.channels || []).map((ch) => ({ ...ch, platform: "kick", selected: false }))
+      : [];
+    return { twitch: twitchRows, kick: kickRows };
+  }
+
+  async function setChannelLists(favourites, blocked) {
+    return updateSettings({ favourite_channels: favourites, blocked_channels: blocked });
+  }
+
+  async function toggleFavouriteChannel(ch) {
+    const settings = state.settings || {};
+    const names = [ch.login, ch.name].map(channelKey);
+    const matches = (item) => names.includes(channelKey(item));
+    const favourites = [...(settings.favourite_channels || [])];
+    const blocked = (settings.blocked_channels || []).filter((item) => !matches(item));
+    if (favourites.some(matches)) {
+      await setChannelLists(favourites.filter((item) => !matches(item)), blocked);
     } else {
-      for (const ch of items) {
-        const row = h(
-          "tr",
-          {
-            dataset: { channelId: ch.id },
-            class: `${ch.selected ? "is-selected" : ""} ${ch.watching ? "is-watching" : ""}`.trim(),
-            title: ch.acl_based ? "ACL-based channel" : "",
-          },
-          h(
-            "td",
-            { class: "channel-cell" },
-            h(
-              "a",
-              {
-                href: ch.url,
-                target: "_blank",
-                rel: "noopener noreferrer",
-                text: ch.name,
-                onclick: (event) => event.stopPropagation(),
-              }
-            ),
-            ch.watching
-              ? h("span", { class: "badge badge-watching", text: "▶", title: "Watching" })
-              : null
-          ),
-          h(
-            "td",
-            {},
-            h("span", {
-              class: `badge badge-${ch.status}`,
-              text: ch.status_text,
-            })
-          ),
-          h("td", { text: ch.game || "—" }),
-          h(
-            "td",
-            { class: "center" },
-            h("span", {
-              class: ch.drops_enabled ? "yes" : "no",
-              text: ch.drops_enabled ? "✔" : "✗",
-            })
-          ),
-          h(
-            "td",
-            { class: "center" },
-            h("span", {
-              class: ch.acl_based ? "yes" : "no",
-              text: ch.acl_based ? "✔" : "✗",
-            })
-          ),
-          h("td", {
-            class: "right",
-            text: ch.viewers === null || ch.viewers === undefined ? "" : String(ch.viewers),
-          })
-        );
-        row.addEventListener("click", () => selectChannel(ch.id));
-        tbody.append(row);
+      favourites.push(channelKey(ch.login));
+      if (await setChannelLists(favourites, blocked)) {
+        showToast(`${ch.name} is a favourite channel now.`, "success");
       }
     }
+  }
+
+  async function blockChannel(ch) {
+    const settings = state.settings || {};
+    const names = [ch.login, ch.name].map(channelKey);
+    const matches = (item) => names.includes(channelKey(item));
+    const favourites = (settings.favourite_channels || []).filter((item) => !matches(item));
+    const blocked = [...(settings.blocked_channels || []), channelKey(ch.login)];
+    if (await setChannelLists(favourites, blocked)) {
+      showToast(
+        `${ch.name} is blocked. Unblock it under Campaigns → Channel selection.`,
+        "success"
+      );
+    }
+  }
+
+  function channelRow(ch, rules) {
+    const favourite = rules.isFavourite(ch.login, ch.name);
+    const isTwitch = ch.platform === "twitch";
+    const classes = [
+      ch.selected ? "is-selected" : "",
+      ch.watching ? "is-watching" : "",
+      isTwitch ? "" : "is-static",
+    ];
+    const row = h(
+      "tr",
+      {
+        dataset: { channelId: ch.id },
+        class: classes.filter(Boolean).join(" "),
+        title: ch.acl_based ? "ACL-based channel" : "",
+      },
+      h(
+        "td",
+        { class: "channel-cell" },
+        h("a", {
+          href: ch.url,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: ch.name,
+          onclick: (event) => event.stopPropagation(),
+        }),
+        favourite ? h("span", { class: "fav-mark", text: "★", title: "Favourite" }) : null,
+        ch.watching
+          ? h("span", { class: "badge badge-watching", text: "▶", title: "Watching" })
+          : null
+      ),
+      h("td", {}, h("span", { class: "platform-tag", text: isTwitch ? "Twitch" : "Kick" })),
+      h("td", {}, h("span", { class: `badge badge-${ch.status}`, text: ch.status_text })),
+      h("td", { text: ch.game || "—" }),
+      h(
+        "td",
+        { class: "center" },
+        h("span", { class: ch.drops_enabled ? "yes" : "no", text: ch.drops_enabled ? "✔" : "✗" })
+      ),
+      h(
+        "td",
+        { class: "center" },
+        h("span", { class: ch.acl_based ? "yes" : "no", text: ch.acl_based ? "✔" : "✗" })
+      ),
+      h("td", {
+        class: "right",
+        text: ch.viewers === null || ch.viewers === undefined ? "" : String(ch.viewers),
+      }),
+      h(
+        "td",
+        { class: "center actions-cell" },
+        h("button", {
+          class: `icon-btn${favourite ? " is-on" : ""}`,
+          type: "button",
+          text: favourite ? "★" : "☆",
+          title: favourite ? "Remove from favourites" : "Add to favourites",
+          onclick: (event) => {
+            event.stopPropagation();
+            toggleFavouriteChannel(ch);
+          },
+        }),
+        h("button", {
+          class: "icon-btn",
+          type: "button",
+          text: "🚫",
+          title: "Block this channel: never watch it",
+          onclick: (event) => {
+            event.stopPropagation();
+            blockChannel(ch);
+          },
+        })
+      )
+    );
+    if (isTwitch) row.addEventListener("click", () => selectChannel(ch.id));
+    return row;
+  }
+
+  function renderChannels() {
+    const tbody = $("channels-tbody");
+    const rows = channelRows();
+    const all = [...rows.twitch, ...rows.kick];
+    setCount("channels-count-all", all.length);
+    setCount("channels-count-twitch", rows.twitch.length);
+    setCount("channels-count-kick", rows.kick.length);
+    const items = state.channelPlatform === "all" ? all : rows[state.channelPlatform] || [];
+    tbody.replaceChildren();
+    if (!items.length) {
+      tbody.append(
+        h("tr", { class: "is-static" }, h("td", { colspan: "8", class: "empty-cell", text: "No channels." }))
+      );
+    } else {
+      const rules = channelRules();
+      for (const ch of items) tbody.append(channelRow(ch, rules));
+    }
+    const data = state.channels || {};
     $("switch-channel-btn").disabled = data.selected === null || data.selected === undefined;
     renderPlatforms();
+  }
+
+  function setCount(id, count) {
+    const node = $(id);
+    if (node) node.textContent = String(count);
   }
 
   async function selectChannel(channelId) {
@@ -1020,6 +1121,7 @@
     renderPlatforms();
     renderKickProgress();
     renderKickWebsocket();
+    renderChannels();
     renderGameSuggestions();
 
     // Same filters and game selection as the Twitch inventory.
@@ -1115,8 +1217,76 @@
     $("setting-enable-badges-emotes").checked = Boolean(settings.enable_badges_emotes);
     $("setting-available-drops-check").checked = Boolean(settings.available_drops_check);
 
+    fillSelect($("setting-channel-order"), settings.channel_orders, settings.channel_order);
+    $("setting-channel-watch").value = settings.favourites_only ? "favourites" : "any";
+    // with favourites only, the list order is the whole order
+    $("setting-channel-order").disabled = Boolean(settings.favourites_only);
+
     renderGameSuggestions();
     renderGameList();
+    renderChannelSelection();
+  }
+
+  // ------------------------------------------------- channel selection lists
+  const NAME_LISTS = {
+    favourite_channels: {
+      id: "favourite-channels-list",
+      ordered: true,
+      empty: "No favourite channels. Add names here or with ☆ in the channel list.",
+    },
+    blocked_channels: {
+      id: "blocked-channels-list",
+      ordered: false,
+      empty: "No blocked channels.",
+    },
+  };
+  const OTHER_LIST = { favourite_channels: "blocked_channels", blocked_channels: "favourite_channels" };
+
+  function nameListItems(key) {
+    return [...((state.settings && state.settings[key]) || [])];
+  }
+
+  function channelSelectionHint() {
+    const settings = state.settings || {};
+    const rest = settings.channel_order === "fewest_viewers" ? "fewest viewers" : "most viewers";
+    const favourites = settings.favourite_channels || [];
+    if (settings.favourites_only) {
+      return favourites.length
+        ? "Only the favourite channels below are watched, top of the list first."
+        : "Only favourite channels are watched, but there are none: nothing will be watched.";
+    }
+    return favourites.length
+      ? `For the game being mined, the favourite channels below go first (top of the list first), then the channel with the ${rest}.`
+      : `For the game being mined, the channel with the ${rest} is watched. Add favourites to watch them first.`;
+  }
+
+  function renderChannelSelection() {
+    setText("channel-selection-hint", channelSelectionHint());
+    for (const [key, config] of Object.entries(NAME_LISTS)) {
+      const list = $(config.id);
+      if (!list) continue;
+      const items = nameListItems(key);
+      list.replaceChildren();
+      if (!items.length) {
+        list.append(h("li", { class: "empty-hint", text: config.empty }));
+        state.nameSelected[key] = null;
+        continue;
+      }
+      if (!items.includes(state.nameSelected[key])) state.nameSelected[key] = null;
+      items.forEach((name, index) => {
+        const li = h(
+          "li",
+          { class: state.nameSelected[key] === name ? "is-selected" : "" },
+          config.ordered ? h("span", { class: "game-rank", text: `${index + 1}.` }) : null,
+          name
+        );
+        li.addEventListener("click", () => {
+          state.nameSelected[key] = name;
+          renderChannelSelection();
+        });
+        list.append(li);
+      });
+    }
   }
 
   function fillSelect(select, options, value) {
@@ -1588,6 +1758,72 @@
     });
   }
 
+  function setupChannelSelectionEvents() {
+    $("setting-channel-order").addEventListener("change", async (event) => {
+      const snapshot = await updateSettings({ channel_order: event.target.value });
+      if (!snapshot) event.target.value = String(state.settings.channel_order);
+    });
+    $("setting-channel-watch").addEventListener("change", async (event) => {
+      const value = event.target.value === "favourites";
+      const snapshot = await updateSettings({ favourites_only: value });
+      if (!snapshot) event.target.value = value ? "any" : "favourites";
+    });
+
+    document.querySelectorAll("form[data-name-list]").forEach((form) => {
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const key = form.dataset.nameList;
+        const other = OTHER_LIST[key];
+        const input = form.querySelector("input");
+        const name = channelKey(input.value);
+        if (!name) return;
+        const items = nameListItems(key);
+        if (items.includes(name)) {
+          state.nameSelected[key] = name;
+          renderChannelSelection();
+          input.value = "";
+          return;
+        }
+        // a channel is either a favourite or blocked, not both
+        const snapshot = await updateSettings({
+          [key]: [...items, name],
+          [other]: nameListItems(other).filter((item) => item !== name),
+        });
+        if (snapshot) {
+          state.nameSelected[key] = name;
+          renderChannelSelection();
+          input.value = "";
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-name-action]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const key = button.dataset.list;
+        const list = nameListItems(key);
+        const index = list.indexOf(state.nameSelected[key]);
+        if (index < 0) {
+          showToast("Select a channel from the list first.", "error");
+          return;
+        }
+        const [item] = list.splice(index, 1);
+        const action = button.dataset.nameAction;
+        if (action === "delete") {
+          state.nameSelected[key] = list.length ? list[Math.min(index, list.length - 1)] : null;
+        } else if (action === "top") {
+          list.unshift(item);
+        } else if (action === "up") {
+          list.splice(Math.max(0, index - 1), 0, item);
+        } else if (action === "down") {
+          list.splice(Math.min(list.length, index + 1), 0, item);
+        } else if (action === "bottom") {
+          list.push(item);
+        }
+        await updateSettings({ [key]: list });
+      });
+    });
+  }
+
   function setupLoginEvents() {
     $("login-form").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1682,6 +1918,14 @@
   }
 
   function setupChannelsEvents() {
+    const segButtons = Array.from(document.querySelectorAll("[data-channel-platform]"));
+    for (const button of segButtons) {
+      button.addEventListener("click", () => {
+        state.channelPlatform = button.dataset.channelPlatform;
+        segButtons.forEach((b) => b.classList.toggle("is-active", b === button));
+        renderChannels();
+      });
+    }
     $("switch-channel-btn").addEventListener("click", async () => {
       const result = await api("/api/channels/switch");
       if (!result.ok) {
@@ -1786,6 +2030,7 @@
     setupLoginEvents();
     setupSettingsEvents();
     setupGameListEvents();
+    setupChannelSelectionEvents();
     setupKickEvents();
     setupChannelsEvents();
     setupDumpEvents();

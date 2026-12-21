@@ -117,13 +117,18 @@
         </div>
       </section>
 
-      <!-- Channels -->
+      <!-- Channels: Twitch and Kick in one list -->
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title"><span id="lbl-channels-name">Channels</span> <span class="platform-tag">Twitch</span></h2>
+          <h2 class="card-title" id="lbl-channels-name">Channels</h2>
           <div class="card-actions">
-            <span class="muted" id="channels-count"></span>
-            <button id="switch-channel-btn" class="btn btn-primary" type="button" disabled>Switch</button>
+            <div class="segmented" role="group" aria-label="Platform">
+              <button class="seg-btn is-active" type="button" data-channel-platform="all">All <span class="subtab-count" id="channels-count-all"></span></button>
+              <button class="seg-btn" type="button" data-channel-platform="twitch">Twitch <span class="subtab-count" id="channels-count-twitch"></span></button>
+              <button class="seg-btn" type="button" data-channel-platform="kick">Kick <span class="subtab-count" id="channels-count-kick"></span></button>
+            </div>
+            <button class="btn btn-small" type="button" data-goto-tab="campaigns" title="Favourite and blocked channels">Channel selection…</button>
+            <button id="switch-channel-btn" class="btn btn-primary" type="button" disabled title="Watch the selected Twitch channel">Switch</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -131,24 +136,31 @@
             <thead>
               <tr>
                 <th id="th-channel">Channel</th>
+                <th>Platform</th>
                 <th id="th-status">Status</th>
                 <th id="th-game">Game</th>
                 <th class="center" title="Drops enabled">🎁</th>
-                <th class="center" title="ACL based">📋</th>
+                <th class="center" title="ACL based: the campaign allows only listed channels">📋</th>
                 <th id="th-viewers" class="right">Viewers</th>
+                <th class="center" title="Favourite / block">⭐</th>
               </tr>
             </thead>
             <tbody id="channels-tbody">
-              <tr><td colspan="6" class="empty-cell">No channels.</td></tr>
+              <tr><td colspan="8" class="empty-cell">No channels.</td></tr>
             </tbody>
           </table>
         </div>
+        <p class="muted small table-note">
+          Click a Twitch channel, then <strong>Switch</strong>, to watch it. Kick lists the channels
+          it checked for the current campaign. ☆ makes a channel a favourite, 🚫 blocks it.
+        </p>
       </section>
     </section>
 
     <!-- CAMPAIGNS TAB -->
     <section id="tab-campaigns" class="tab-panel" role="tabpanel">
       <div class="campaigns-grid">
+        <div class="selection-col">
         <section class="card game-selection-card">
           <div class="card-head">
             <h2 class="card-title">Game selection</h2>
@@ -177,6 +189,48 @@
           </div>
           <datalist id="game-names"></datalist>
         </section>
+
+        <section class="card channel-selection-card">
+          <div class="card-head">
+            <h2 class="card-title">Channel selection</h2>
+          </div>
+          <div class="form-grid">
+            <label for="setting-channel-watch" class="form-label">Watch</label>
+            <select id="setting-channel-watch">
+              <option value="any">Any channel</option>
+              <option value="favourites">Only favourite channels</option>
+            </select>
+
+            <label for="setting-channel-order" class="form-label">Order</label>
+            <select id="setting-channel-order"></select>
+          </div>
+          <p class="muted small" id="channel-selection-hint"></p>
+
+          <h3 class="card-subtitle">Favourite channels</h3>
+          <form class="list-add-row" autocomplete="off" data-name-list="favourite_channels">
+            <input type="text" placeholder="Channel name" aria-label="Favourite channel name" spellcheck="false">
+            <button class="btn btn-primary" type="submit" title="Add">➕</button>
+          </form>
+          <ul class="game-list name-list" tabindex="0" id="favourite-channels-list"></ul>
+          <div class="list-actions">
+            <button class="btn btn-small" type="button" data-name-action="top" data-list="favourite_channels" title="Move to top">⤒</button>
+            <button class="btn btn-small" type="button" data-name-action="up" data-list="favourite_channels" title="Move up">↑</button>
+            <button class="btn btn-small" type="button" data-name-action="down" data-list="favourite_channels" title="Move down">↓</button>
+            <button class="btn btn-small" type="button" data-name-action="bottom" data-list="favourite_channels" title="Move to bottom">⤓</button>
+            <button class="btn btn-small btn-danger-outline" type="button" data-name-action="delete" data-list="favourite_channels" title="Remove">❌</button>
+          </div>
+
+          <h3 class="card-subtitle card-subtitle-spaced">Blocked channels</h3>
+          <form class="list-add-row" autocomplete="off" data-name-list="blocked_channels">
+            <input type="text" placeholder="Channel name" aria-label="Blocked channel name" spellcheck="false">
+            <button class="btn btn-primary" type="submit" title="Add">➕</button>
+          </form>
+          <ul class="game-list name-list" tabindex="0" id="blocked-channels-list"></ul>
+          <div class="list-actions">
+            <button class="btn btn-small btn-danger-outline" type="button" data-name-action="delete" data-list="blocked_channels" title="Remove">❌</button>
+          </div>
+        </section>
+        </div>
 
         <div class="campaigns-main">
           <div class="card filter-card">
@@ -422,6 +476,14 @@
           </div>
           <p class="help-text"><strong>Twitch:</strong> <span id="help-how-text"></span></p>
           <p class="help-text"><strong>Kick:</strong> the miner sends the same watch events Kick's web player sends over its viewer websocket (a handshake every 15 seconds and a watch event every ~2 minutes), so no video is downloaded. Kick credits one stream per account at a time: don't watch Kick on the same account while mining.</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Which channel is watched</h2>
+          </div>
+          <p class="help-text">The game selection on the Campaigns tab picks the game. Among the channels streaming it, the miner prefers channels the campaign is restricted to (📋), then your favourite channels in list order, then the channel with the most (or fewest) viewers. Blocked channels are never watched. With “Only favourite channels”, no other channel is watched.</p>
+          <p class="help-text">The same lists apply to Twitch and Kick: a name matches a Twitch login or display name, or a Kick channel. The miner switches to a favourite when it goes live (on Kick, within about 5 minutes); viewer counts alone never make it switch.</p>
         </section>
 
         <section class="card">

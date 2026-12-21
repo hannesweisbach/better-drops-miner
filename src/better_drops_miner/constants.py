@@ -276,6 +276,13 @@ class CampaignOrder(Enum):
     LOW_AVAILABILITY = "low_availability"  # least spare time per remaining minute
 
 
+class ChannelOrder(Enum):
+    # Which channel goes first among those streaming the same game,
+    # after the favourite channels (Twitch and Kick alike).
+    MOST_VIEWERS = "most_viewers"
+    FEWEST_VIEWERS = "fewest_viewers"
+
+
 class GQLQuery(JsonType):
     def __init__(self, query: str, g64data: str):
         super().__init__(

@@ -52,11 +52,11 @@ The miner's messages (the **Log** tab's output) are also printed to stdout; log 
 
 ## Web interface
 
-- **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and the Twitch channels.
-- **Campaigns**: the game selection (see below) next to the Twitch and Kick campaign lists, with progress, rewards, allowed channels and account link status. The filters are shared by both lists, and each campaign has a button to select or exclude its game.
+- **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and one channel list for Twitch and Kick (filter by platform). Select a Twitch channel and press **Switch** to watch it; Kick lists the channels it checked for its current campaign. ☆ makes a channel a favourite, 🚫 blocks it.
+- **Campaigns**: the game and channel selection (see below) next to the Twitch and Kick campaign lists, with progress, rewards, allowed channels and account link status. The filters are shared by both lists, and each campaign has a button to select or exclude its game.
 - **Settings**: the Twitch and Kick connections (login / session token, with an enable toggle per platform), general options (language, dark mode, drop claim notifications, proxy) and the Twitch-only advanced options (badge/emote support, extra available-drops check). Request timeouts adjust automatically based on observed request timings and failures.
 - **Log**: the live output, the websocket status (Twitch's event websockets, Kick's viewer websocket), and **Create dump**: like `--dump`, but without exiting, it fetches the Twitch campaigns again and writes their raw data plus Kick's last campaign and progress responses to `dump.dat` in the data directory, for bug reports (also downloadable from there). Drop instance and claim IDs are replaced with `...`.
-- **Help**: links to the Twitch and Kick drop pages, how mining works on each platform, and token invalidation.
+- **Help**: links to the Twitch and Kick drop pages, how mining works on each platform, how the channel is chosen, and token invalidation.
 
 Tabs can be opened directly, e.g. <http://127.0.0.1:8080/#log>.
 
@@ -70,6 +70,17 @@ One game list, and one set of rules for both Twitch and Kick (game names match c
 - **All games except excluded**: every game is mined except the ones in the list, ordered by **Ending soonest** or **Low availability**.
 
 Both lists are kept: switching the mode shows the other list instead of clearing one. Settings files from older versions are converted on load (`priority_mode`: *Priority list only* → Only selected games / As listed; *Ending soonest* and *Low availability* → All games except excluded with that order).
+
+### Channel selection
+
+The game selection picks the game; the channel selection picks which channel streaming it is watched. It applies to Twitch and Kick alike:
+
+- **Favourite channels** (ordered) are watched first, top of the list first. The miner looks them up by name, so a favourite is found even when it isn't among the biggest channels of the game, and it switches to a favourite that goes live (Kick checks every ~5 minutes).
+- **Blocked channels** are never watched.
+- **Watch**: **Any channel** (default), or **Only favourite channels** (nothing is watched for a game none of them is streaming).
+- **Order**: **Favourites, then most viewers** (default) or **Favourites, then fewest viewers**: the second part orders the channels that aren't favourites. Viewer counts alone never make the miner switch channels.
+
+Channels that a campaign is restricted to (ACL-based) still go before favourites that aren't, so the restricted campaign keeps progressing. A name matches a Twitch login or display name, or a Kick channel, case-insensitively; `@name` and channel addresses (`twitch.tv/name`, `kick.com/name`) are accepted. Adding a channel to one list removes it from the other.
 
 **Drop claim notifications** show a pop-up in the open web UI when a Twitch or Kick drop is claimed.
 

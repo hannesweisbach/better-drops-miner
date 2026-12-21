@@ -142,7 +142,7 @@ class KickSelectionTests(unittest.IsolatedAsyncioTestCase):
         async def fetch_progress() -> dict:
             return {}
 
-        async def candidates(campaign: KickCampaign) -> list[KickStreamCandidate]:
+        async def candidates(campaign: KickCampaign, rules=None) -> list[KickStreamCandidate]:
             return [
                 KickStreamCandidate(slug="no-ids"),
                 KickStreamCandidate(slug="good", channel_id=5, livestream_id=6),

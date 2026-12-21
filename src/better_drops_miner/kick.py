@@ -16,7 +16,7 @@ import aiohttp
 from yarl import URL
 
 from .constants import CALL
-from .selection import GameRules
+from .selection import ChannelRules, GameRules
 from .translate import _
 from .utils import timestamp
 
@@ -40,6 +40,11 @@ PING_EVERY = 30.0
 POLL_INTERVAL = 30.0
 IDLE_INTERVAL = 60.0
 OFFLINE_CHECKS_TO_SWITCH = 2
+# while watching, look for a better favourite going live every this many polls
+FAVOURITE_CHECK_POLLS = 10
+# channel status lookups per cycle, and how many run at once
+MAX_STATUS_CHECKS = 30
+STATUS_CHECK_CONCURRENCY = 3
 
 
 class KickApiError(Exception):
@@ -230,6 +235,8 @@ class KickStreamCandidate:
     category_id: int | None = None
     channel_id: Any = None
     livestream_id: Any = None
+    # a favourite added by name: it may not exist on Kick at all
+    looked_up: bool = False
 
 
 def parse_campaigns(payload: Any) -> list[KickCampaign]:
@@ -777,6 +784,8 @@ class KickMiner:
         self._current_campaign_id: str | None = None
         self._current_channel: str | None = None
         self._watching_since: float | None = None
+        # the channels looked at for the current campaign, for the channel list
+        self._channels: list[dict[str, Any]] = []
         self._progress_warned = False
         # reward_id -> earliest retry time for claims (avoids hammering the
         # claim endpoint when e.g. the game account isn't linked yet)
@@ -827,6 +836,10 @@ class KickMiner:
             "current_channel": self._current_channel,
             "watching_since": self._watching_since,
             "watcher": self._watcher.snapshot() if self._watcher is not None else None,
+            "channels": [
+                {**channel, "watching": channel["login"] == self._current_channel}
+                for channel in self._channels
+            ],
             # All campaigns; the UI filters (like the Twitch inventory tab).
             "campaigns": [
                 campaign.to_snapshot(self._progress.get(campaign.id))
@@ -944,6 +957,9 @@ class KickMiner:
     def _rules(self) -> GameRules:
         return GameRules(self._twitch.settings)
 
+    def _channel_rules(self) -> ChannelRules:
+        return ChannelRules(self._twitch.settings)
+
     def _is_selected(self, campaign: KickCampaign, rules: GameRules | None = None) -> bool:
         # Same game selection as Twitch (selection list or exclude list).
         return (rules or self._rules()).allows(campaign.category_name)
@@ -976,9 +992,19 @@ class KickMiner:
         candidates.sort(key=sort_key)
         return candidates[0] if candidates else None
 
-    async def _candidates(self, campaign: KickCampaign) -> list[KickStreamCandidate]:
+    async def _candidates(
+        self, campaign: KickCampaign, rules: ChannelRules | None = None
+    ) -> list[KickStreamCandidate]:
+        """
+        The channels that may be watched for a campaign, favourites first.
+
+        Campaigns with a channel list allow only those channels. Otherwise any
+        live channel in the category counts: Kick lists the biggest ones, so
+        favourites are added by name, to be checked like the rest.
+        """
+        rules = rules or self._channel_rules()
         if campaign.channels:
-            return [
+            candidates = [
                 KickStreamCandidate(
                     slug=channel["slug"],
                     username=channel.get("username") or channel["slug"],
@@ -986,9 +1012,76 @@ class KickMiner:
                 )
                 for channel in campaign.channels
             ]
-        if campaign.category_id is None:
+        elif campaign.category_id is None:
             return []
-        return await self._api.live_streams(campaign.category_id)
+        else:
+            candidates = await self._api.live_streams(campaign.category_id)
+            listed = {candidate.slug.casefold() for candidate in candidates}
+            candidates.extend(
+                KickStreamCandidate(
+                    slug=name, username=name, category_id=campaign.category_id, looked_up=True
+                )
+                for name in rules.favourites
+                if name not in listed
+            )
+        candidates = [c for c in candidates if rules.allows(c.slug, c.username)]
+        # favourites first, so they're always checked
+        candidates.sort(key=lambda c: rules.preference(c.slug, c.username))
+        return candidates[:MAX_STATUS_CHECKS]
+
+    async def _check_channels(
+        self, candidates: list[KickStreamCandidate]
+    ) -> list[KickChannelStatus | None]:
+        """Each candidate's channel status (None if it couldn't be fetched), in order."""
+        limit = asyncio.Semaphore(STATUS_CHECK_CONCURRENCY)
+
+        async def check(candidate: KickStreamCandidate) -> KickChannelStatus | None:
+            async with limit:
+                return await self._api.channel_status(candidate.slug)
+
+        return list(await asyncio.gather(*(check(c) for c in candidates)))
+
+    def _channel_entry(
+        self,
+        campaign: KickCampaign,
+        candidate: KickStreamCandidate,
+        status: KickChannelStatus | None,
+    ) -> dict[str, Any]:
+        """One row of the channel list, shaped like a Twitch channel snapshot."""
+        if status is None:
+            code = "unknown"
+            text = "Unknown"
+        elif status.is_live:
+            code, text = "online", _("gui", "channels", "online")
+        else:
+            code, text = "offline", _("gui", "channels", "offline")
+        matches = status is not None and status.is_live and self._category_matches(
+            status, campaign.category_id
+        )
+        if matches:
+            game = campaign.category_name
+        elif status is not None and status.is_live:
+            game = "Other category"
+        else:
+            game = ""
+        viewers = status.viewer_count if status is not None and status.is_live else None
+        return {
+            "id": f"kick:{candidate.slug}",
+            "platform": "kick",
+            "login": candidate.slug,
+            "name": candidate.username or candidate.slug,
+            "url": f"https://kick.com/{candidate.slug}",
+            "status": code,
+            "status_text": text,
+            "game": game,
+            "drops_enabled": matches,
+            "viewers": viewers,
+            "acl_based": bool(campaign.channels),
+        }
+
+    def _set_channels(self, channels: list[dict[str, Any]]) -> None:
+        self._channels = channels
+        self._publish()
 
     def _twitch_targets(self) -> tuple[set[str], set[str]]:
         """Games/rewards the Twitch miner is currently targeting (casefolded)."""
@@ -1032,6 +1125,41 @@ class KickMiner:
         if watcher is not None:
             await watcher.stop()
 
+    def _update_channel(
+        self,
+        campaign: KickCampaign,
+        candidate: KickStreamCandidate,
+        status: KickChannelStatus,
+    ) -> None:
+        entry = self._channel_entry(campaign, candidate, status)
+        self._channels = [
+            entry if channel["login"] == candidate.slug else channel
+            for channel in self._channels
+        ]
+        self._publish()
+
+    async def _better_favourite(
+        self, campaign: KickCampaign, current: KickStreamCandidate, rules: ChannelRules
+    ) -> str | None:
+        """A favourite ranked above the watched channel that is live in the campaign's category."""
+        current_rank = rules.preference(current.slug, current.username)
+        candidates = await self._candidates(campaign, rules)
+        better = [
+            candidate
+            for candidate in candidates
+            if rules.preference(candidate.slug, candidate.username) < current_rank
+        ]
+        for candidate, status in zip(better, await self._check_channels(better)):
+            if (
+                status is not None
+                and status.is_live
+                and status.channel_id
+                and status.livestream_id
+                and self._category_matches(status, campaign.category_id)
+            ):
+                return candidate.slug
+        return None
+
     # -- main loop ------------------------------------------------------------------
     async def _run(self) -> None:
         while True:
@@ -1069,16 +1197,36 @@ class KickMiner:
             await self._sleep(IDLE_INTERVAL)
             return
 
-        candidates = await self._candidates(campaign)
+        rules = self._channel_rules()
+        candidates = await self._candidates(campaign, rules)
+        statuses = await self._check_channels(candidates)
+        if not self._enabled() or not self._token():
+            return
+        # a favourite looked up by name counts only if Kick knows the channel
+        checked = [
+            (candidate, status)
+            for candidate, status in zip(candidates, statuses)
+            if status is not None or not candidate.looked_up
+        ]
+        self._set_channels(
+            [self._channel_entry(campaign, candidate, status) for candidate, status in checked]
+        )
+        watchable = [
+            (candidate, status)
+            for candidate, status in checked
+            if (status is None or status.is_live)
+            and self._category_matches(status, campaign.category_id)
+        ]
+        # favourites first, then by viewers (as configured)
+        watchable.sort(
+            key=lambda pair: rules.sort_key(
+                pair[0].slug,
+                pair[0].username,
+                viewers=pair[1].viewer_count if pair[1] is not None else pair[0].viewer_count,
+            )
+        )
         missing_ids: list[str] = []
-        for candidate in candidates:
-            if not self._enabled() or not self._token():
-                return
-            status = await self._api.channel_status(candidate.slug)
-            if status is not None and not status.is_live:
-                continue
-            if not self._category_matches(status, campaign.category_id):
-                continue
+        for candidate, status in watchable:
             channel_id = (status.channel_id if status else None) or candidate.channel_id
             livestream_id = (
                 (status.livestream_id if status else None) or candidate.livestream_id
@@ -1104,8 +1252,10 @@ class KickMiner:
             )
             self._twitch.print(message)
             self._set_status("Missing stream ids", error=message)
-        else:
+        elif candidates or not rules.favourites_only:
             self._set_status(f"No live channels for {campaign.name}")
+        else:
+            self._set_status(f"No favourite channels for {campaign.name}")
         await self._sleep(IDLE_INTERVAL)
 
     async def _watch(
@@ -1152,9 +1302,11 @@ class KickMiner:
         self._twitch.print(f"Kick: watching {candidate.slug} for {campaign.name} (stream-less)")
 
         offline_checks = 0
+        polls = 0
         try:
             while True:
                 await self._sleep(POLL_INTERVAL)
+                polls += 1
                 if not self._enabled() or not self._token():
                     break
                 if str(self._twitch.settings.proxy or "") != proxy_at_start:
@@ -1191,8 +1343,22 @@ class KickMiner:
                     )
                     self._set_status(f"Skipping {campaign.name} (also on Twitch)")
                     break
+                rules = self._channel_rules()
+                if not rules.allows(candidate.slug, candidate.username):
+                    self._twitch.print(
+                        f"Kick: {candidate.slug} is blocked or not a favourite anymore; switching"
+                    )
+                    break
+                if polls % FAVOURITE_CHECK_POLLS == 0 and (
+                    better := await self._better_favourite(campaign, candidate, rules)
+                ):
+                    self._twitch.print(f"Kick: favourite channel {better} is live; switching")
+                    self._set_status(f"Switching to {better}")
+                    break
 
                 updated_status = await self._api.channel_status(candidate.slug)
+                if updated_status is not None:
+                    self._update_channel(campaign, candidate, updated_status)
                 if updated_status is not None and updated_status.livestream_id:
                     await watcher.update(updated_status.livestream_id, updated_status.vod_id)
                 if updated_status is not None and (

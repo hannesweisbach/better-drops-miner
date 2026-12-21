@@ -338,10 +338,41 @@ select { cursor: pointer; }
 .badge-online { background: var(--green-bg); color: var(--green); }
 .badge-pending { background: var(--yellow-bg); color: var(--yellow); }
 .badge-offline { background: var(--red-bg); color: var(--red); }
+.badge-unknown { background: var(--surface-3); color: var(--muted); }
+.data-table tbody tr.is-static { cursor: default; }
+.data-table td.actions-cell { padding-top: 4px; padding-bottom: 4px; }
+.icon-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 1px 5px;
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--muted);
+}
+.icon-btn:hover { border-color: var(--border); background: var(--surface-3); }
+.icon-btn.is-on { color: var(--yellow); }
+.fav-mark { color: var(--yellow); margin-left: 4px; }
+.table-note { margin-top: 8px; }
 .dump-status { margin-top: 8px; overflow-wrap: anywhere; }
 .log-side { min-width: 0; }
 .log-grid .log-side .card + .card { margin-top: 14px; }
 .log-side .list-actions { margin-top: 10px; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.seg-btn + .seg-btn { border-left: 1px solid var(--border); }
+.seg-btn:hover { color: var(--text); background: var(--surface-2); }
+.seg-btn.is-active { background: var(--accent-soft); color: var(--accent); }
 .badge-watching { background: var(--green-bg); color: var(--green); margin-left: 6px; }
 .yes { color: var(--green); font-weight: 700; }
 .no { color: var(--red); font-weight: 700; }
@@ -433,11 +464,14 @@ select { cursor: pointer; }
 /* Campaigns */
 .campaigns-grid { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .campaigns-main { min-width: 0; }
-.game-selection-card { position: sticky; top: 12px; }
-.game-selection-card .form-grid { grid-template-columns: auto minmax(0, 1fr); }
-.game-selection-card select { width: 100%; }
-#game-selection-hint { margin: 10px 0 12px; }
+.selection-col { min-width: 0; }
+.game-selection-card .form-grid,
+.channel-selection-card .form-grid { grid-template-columns: auto minmax(0, 1fr); }
+.game-selection-card select,
+.channel-selection-card select { width: 100%; }
 .card-subtitle-spaced { margin-top: 16px; }
+#game-selection-hint,
+#channel-selection-hint { margin: 10px 0 12px; }
 .card-subtitle { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
 .game-rank { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
 .game-list li.is-selected .game-rank { color: inherit; }

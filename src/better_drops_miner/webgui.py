@@ -23,12 +23,14 @@ from .constants import (
     OUTPUT_FORMATTER,
     WINDOW_TITLE,
     CampaignOrder,
+    ChannelOrder,
     GameSelection,
     State,
     WEB_DIR,
 )
 from .exceptions import ExitRequest
 from .kick import KickApiError, import_session_token_from_browsers
+from .selection import channel_key
 from .translate import _
 from .utils import task_wrapper
 
@@ -573,6 +575,7 @@ class ChannelList:
             items.append(
                 {
                     "id": iid,
+                    "platform": "twitch",
                     "login": getattr(channel, "login", channel._login),
                     "name": channel.name,
                     "url": str(channel.url),
@@ -1114,6 +1117,15 @@ class HeadlessGUI:
             },
         ]
 
+    def _channel_order_options(self) -> list[dict[str, str]]:
+        return [
+            {"value": ChannelOrder.MOST_VIEWERS.value, "label": "Favourites, then most viewers"},
+            {
+                "value": ChannelOrder.FEWEST_VIEWERS.value,
+                "label": "Favourites, then fewest viewers",
+            },
+        ]
+
     def _settings_snapshot(self) -> dict[str, Any]:
         settings = self._twitch.settings
         return {
@@ -1126,6 +1138,11 @@ class HeadlessGUI:
             "game_selections": self._selection_options(),
             "campaign_order": settings.campaign_order.value,
             "campaign_orders": self._order_options(),
+            "favourite_channels": list(settings.favourite_channels),
+            "blocked_channels": sorted(settings.blocked_channels, key=str.casefold),
+            "favourites_only": bool(settings.favourites_only),
+            "channel_order": settings.channel_order.value,
+            "channel_orders": self._channel_order_options(),
             "claim_notifications": bool(settings.claim_notifications),
             "enable_badges_emotes": bool(settings.enable_badges_emotes),
             "available_drops_check": bool(settings.available_drops_check),
@@ -1336,6 +1353,7 @@ class HeadlessGUI:
                 "current_channel": None,
                 "watching_since": None,
                 "watcher": None,
+                "channels": [],
                 "campaigns": [],
             }
         raise KeyError(kind)
@@ -1474,6 +1492,7 @@ class HeadlessGUI:
             "available_drops_check",
             "kick_enabled",
             "twitch_enabled",
+            "favourites_only",
         ):
             if key in data:
                 value = bool(data[key]) if not isinstance(data[key], str) else (
@@ -1482,7 +1501,9 @@ class HeadlessGUI:
                 if getattr(settings, key) != value:
                     setattr(settings, key, value)
                     changed = True
-                    if key in ("enable_badges_emotes", "available_drops_check"):
+                    if key in (
+                        "enable_badges_emotes", "available_drops_check", "favourites_only"
+                    ):
                         reload_changed = True
                     if key == "kick_enabled":
                         kick_changed = True
@@ -1514,6 +1535,28 @@ class HeadlessGUI:
             exclude = {str(item).strip() for item in raw_exclude if str(item).strip()}
             if settings.exclude != exclude:
                 settings.exclude = exclude
+                changed = True
+                reload_changed = True
+
+        if "favourite_channels" in data:
+            favourites = self._channel_names(data["favourite_channels"], "favourite_channels")
+            if settings.favourite_channels != favourites:
+                settings.favourite_channels[:] = favourites
+                settings.alter()
+                changed = True
+                reload_changed = True
+
+        if "blocked_channels" in data:
+            blocked = set(self._channel_names(data["blocked_channels"], "blocked_channels"))
+            if settings.blocked_channels != blocked:
+                settings.blocked_channels = blocked
+                changed = True
+                reload_changed = True
+
+        if "channel_order" in data:
+            channel_order = self._parse_enum(ChannelOrder, data["channel_order"], "channel_order")
+            if settings.channel_order is not channel_order:
+                settings.channel_order = channel_order
                 changed = True
                 reload_changed = True
 
@@ -1571,6 +1614,22 @@ class HeadlessGUI:
                 kick.wake()
         self.queue_snapshot("settings")
         return self._settings_snapshot()
+
+    @staticmethod
+    def _channel_names(raw: Any, name: str) -> list[str]:
+        """Channel names from the UI, in order: lower case, without @ or the page address."""
+        if not isinstance(raw, list):
+            raise ValueError(f"{name} must be a list of channel names")
+        names: list[str] = []
+        for item in raw:
+            key = channel_key(item)
+            if not key:
+                continue
+            if not re.fullmatch(r"[\w.-]+", key):
+                raise ValueError(f"Invalid channel name: {str(item).strip()}")
+            if key not in names:
+                names.append(key)
+        return names
 
     @staticmethod
     def _parse_enum(enum_cls: Any, raw: Any, name: str) -> Any:
