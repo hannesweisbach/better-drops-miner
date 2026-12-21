@@ -17,6 +17,7 @@ from aiohttp import web
 from yarl import URL
 
 from .constants import (
+    DUMP_PATH,
     MAX_WEBSOCKETS,
     WS_TOPICS_LIMIT,
     OUTPUT_FORMATTER,
@@ -834,6 +835,9 @@ class HeadlessGUI:
         self._fatal_error: str | None = None
         self._invalidate_task: asyncio.Task[None] | None = None
         self._last_state_name: str = "IDLE"
+        # debug dump requested from the web UI
+        self._dump_pending: bool = False
+        self._dump_written_at: float | None = None
         self.host: str = getattr(twitch.settings, "web_host", "127.0.0.1")
         self.port: int = int(getattr(twitch.settings, "web_port", 8080))
         self.bound_port: int = self.port
@@ -995,6 +999,28 @@ class HeadlessGUI:
 
     def set_invalidate_enabled(self, enabled: bool) -> None:
         self.login.set_invalidate_enabled(enabled)
+
+    def dump_started(self) -> None:
+        self._dump_pending = True
+        self.queue_snapshot("process")
+
+    def dump_written(self) -> None:
+        self._dump_pending = False
+        self._dump_written_at = time.time()
+        self.print(f"Dump written to {DUMP_PATH}")
+        self.queue_snapshot("process")
+
+    def _dump_snapshot(self) -> dict[str, Any]:
+        try:
+            size: int | None = DUMP_PATH.stat().st_size
+        except OSError:
+            size = None
+        return {
+            "pending": self._dump_pending,
+            "written_at": self._dump_written_at,
+            "path": str(DUMP_PATH),
+            "size": size,
+        }
 
     @property
     def fatal_error(self) -> str | None:
@@ -1277,6 +1303,7 @@ class HeadlessGUI:
             "state": self._state_name(),
             "fatal_error": self._fatal_error,
             "invalidate_enabled": self.login.invalidate_enabled,
+            "dump": self._dump_snapshot(),
         }
 
     def _snapshot_for(self, kind: str) -> Any:
@@ -1590,6 +1617,8 @@ class HeadlessGUI:
         app.router.add_post("/api/invalidate", self._handle_invalidate)
         app.router.add_post("/api/close", self._handle_close)
         app.router.add_post("/api/reload", self._handle_reload)
+        app.router.add_post("/api/dump", self._handle_dump)
+        app.router.add_get("/api/dump", self._handle_dump_download)
         app.router.add_post("/api/settings", self._handle_settings)
         app.router.add_post("/api/channels/select", self._handle_channel_select)
         app.router.add_post("/api/channels/clear-selection", self._handle_channel_clear)
@@ -1771,6 +1800,32 @@ class HeadlessGUI:
             return _json_response({"error": "Miner is shutting down."}, status=409)
         self._twitch.change_state(State.INVENTORY_FETCH)
         return _json_response({"ok": True})
+
+    async def _handle_dump(self, request: web.Request) -> web.Response:
+        if self._fatal_error is not None:
+            return _json_response(
+                {"error": "Miner has terminated; restart the server."}, status=409
+            )
+        if self.close_requested:
+            return _json_response({"error": "Miner is shutting down."}, status=409)
+        try:
+            # True: Twitch fetches its data first; False: written already (Kick only)
+            pending = self._twitch.request_dump()
+        except OSError as exc:
+            return _json_response({"error": f"Could not write the dump: {exc}"}, status=500)
+        return _json_response({"ok": True, "pending": pending, "dump": self._dump_snapshot()})
+
+    async def _handle_dump_download(self, request: web.Request) -> web.StreamResponse:
+        if not DUMP_PATH.is_file():
+            return _json_response({"error": "No dump has been written yet."}, status=404)
+        return web.FileResponse(
+            DUMP_PATH,
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Type": "text/plain; charset=utf-8",
+                "Content-Disposition": f'attachment; filename="{DUMP_PATH.name}"',
+            },
+        )
 
     async def _handle_kick_refresh(self, request: web.Request) -> web.Response:
         kick = getattr(self._twitch, "kick", None)

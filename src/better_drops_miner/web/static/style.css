@@ -338,8 +338,10 @@ select { cursor: pointer; }
 .badge-online { background: var(--green-bg); color: var(--green); }
 .badge-pending { background: var(--yellow-bg); color: var(--yellow); }
 .badge-offline { background: var(--red-bg); color: var(--red); }
+.dump-status { margin-top: 8px; overflow-wrap: anywhere; }
 .log-side { min-width: 0; }
 .log-grid .log-side .card + .card { margin-top: 14px; }
+.log-side .list-actions { margin-top: 10px; }
 .badge-watching { background: var(--green-bg); color: var(--green); margin-left: 6px; }
 .yes { color: var(--green); font-weight: 700; }
 .no { color: var(--red); font-weight: 700; }

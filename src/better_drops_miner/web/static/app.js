@@ -263,6 +263,7 @@
       const firstLine = proc.fatal_error.trim().split("\n").pop() || "Fatal error";
       showToast(firstLine, "error", "Fatal error", 10000);
     }
+    renderDump(proc.dump);
     const fatalBox = $("fatal-error-box");
     if (fatalBox) {
       if (proc.fatal_error) {
@@ -273,6 +274,27 @@
       }
     }
     renderPlatforms();
+  }
+
+  function renderDump(dump) {
+    if (!dump) return;
+    setText("dump-path", dump.path);
+    $("create-dump-btn").disabled = Boolean(dump.pending);
+    $("create-dump-btn").textContent = dump.pending ? "Creating dump…" : "Create dump";
+    const exists = dump.size !== null && dump.size !== undefined;
+    $("download-dump-link").classList.toggle("hidden", !exists);
+    let text = "";
+    if (dump.pending) text = "Fetching the Twitch campaigns…";
+    else if (dump.written_at) text = `Written ${formatTs(dump.written_at)} (${formatSize(dump.size)}).`;
+    else if (exists) text = `An earlier dump exists (${formatSize(dump.size)}).`;
+    $("dump-status").textContent = text;
+  }
+
+  function formatSize(bytes) {
+    if (typeof bytes !== "number") return "?";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
   }
 
   function renderProgress() {
@@ -1713,6 +1735,24 @@
     });
   }
 
+  function setupDumpEvents() {
+    $("create-dump-btn").addEventListener("click", async () => {
+      const result = await api("/api/dump");
+      if (!result.ok) {
+        showToast(result.error, "error", "Debug dump");
+        return;
+      }
+      renderDump(result.data.dump);
+      if (!result.data.pending) {
+        showToast(
+          "Twitch is disabled or logged out: the dump holds Kick's data only.",
+          "info",
+          "Debug dump"
+        );
+      }
+    });
+  }
+
   function setupMiscEvents() {
     $("scroll-log-btn").addEventListener("click", () => {
       const pre = $("log-output");
@@ -1748,6 +1788,7 @@
     setupGameListEvents();
     setupKickEvents();
     setupChannelsEvents();
+    setupDumpEvents();
     setupMiscEvents();
     connectEvents();
     try {

@@ -7,6 +7,7 @@ import math
 import threading
 import time
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, TYPE_CHECKING
@@ -378,6 +379,8 @@ class KickApi:
         self._proxy_supplier = proxy_supplier
         self._session: aiohttp.ClientSession | None = None
         self._session_proxy: str | None = None
+        # the last raw campaigns/progress responses, for the debug dump
+        self.last_payloads: dict[str, Any] = {}
 
     def _headers(
         self, *, authenticated: bool = False, extra: dict[str, str] | None = None
@@ -439,12 +442,14 @@ class KickApi:
             return json.loads(await response.text())
 
     async def fetch_campaigns(self) -> list[KickCampaign]:
-        return parse_campaigns(await self._get_json(f"{KICK_API_BASE}/drops/campaigns"))
+        payload = await self._get_json(f"{KICK_API_BASE}/drops/campaigns")
+        self.last_payloads["campaigns"] = payload
+        return parse_campaigns(payload)
 
     async def fetch_progress(self) -> dict[str, KickProgress]:
-        return parse_progress(
-            await self._get_json(f"{KICK_API_BASE}/drops/progress", authenticated=True)
-        )
+        payload = await self._get_json(f"{KICK_API_BASE}/drops/progress", authenticated=True)
+        self.last_payloads["progress"] = payload
+        return parse_progress(payload)
 
     async def claim_reward(
         self, campaign_id: str, reward_id: str, claim_id: str | None = None
@@ -832,6 +837,22 @@ class KickMiner:
     def _publish(self) -> None:
         with suppress(Exception):
             self._twitch.gui.queue_snapshot("kick")
+
+    def dump_data(self) -> dict[str, Any]:
+        """Kick's last raw campaigns and progress responses, for the debug dump."""
+        payloads = deepcopy(self._api.last_payloads)
+        progress = payloads.get("progress")
+        items = progress.get("data") if isinstance(progress, dict) else None
+        for item in items if isinstance(items, list) else []:
+            for reward in (item.get("rewards") or []) if isinstance(item, dict) else []:
+                # claim ids are per user, like Twitch's drop instance ids
+                if isinstance(reward, dict) and reward.get("claim_id"):
+                    reward["claim_id"] = "..."
+        return {
+            "enabled": self._enabled(),
+            "campaigns": payloads.get("campaigns"),
+            "progress": progress,
+        }
 
     def _set_status(self, status: str, *, error: str | None = None) -> None:
         self._status = status

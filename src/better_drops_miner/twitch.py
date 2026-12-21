@@ -424,6 +424,8 @@ class Twitch:
         self._state: State = State.IDLE
         self._state_change = asyncio.Event()
         self.wanted_games: list[Game] = []
+        # set by the web UI: write dump.dat on the next inventory fetch
+        self._dump_requested: bool = False
         self.inventory: list[DropsCampaign] = []
         self._drops: dict[str, TimedDrop] = {}
         self._campaigns: dict[str, DropsCampaign] = {}
@@ -637,6 +639,37 @@ class Twitch:
         if (viewers := channel.viewers) is not None:
             return viewers
         return -1
+
+    def request_dump(self) -> bool:
+        """
+        Write dump.dat, like --dump but without exiting. Twitch's data is fetched
+        anew, so the file is written by the next inventory fetch (True); when
+        Twitch can't fetch (disabled, logged out), Kick's data is written now (False).
+        """
+        if (
+            self.settings.twitch_enabled
+            and self._auth_state._logged_in.is_set()
+            and self._state is not State.EXIT
+        ):
+            self._dump_requested = True
+            self.gui.dump_started()
+            self.change_state(State.INVENTORY_FETCH)
+            return True
+        self._write_dump([], append=False)
+        return False
+
+    def _write_dump(self, parts: list[Any], *, append: bool) -> None:
+        if not append:
+            # requested from the web UI: add Kick's data as well
+            parts = [*parts, {"kick": self.kick.dump_data()}]
+        with open(DUMP_PATH, 'a' if append else 'w', encoding="utf8") as file:
+            for index, part in enumerate(parts):
+                if index:
+                    file.write("\n\n")  # add 2x new line spacer
+                json.dump(part, file, indent=4, sort_keys=True, default=str)
+            file.write("\n")
+        if not append:
+            self.gui.dump_written()
 
     async def run(self):
         if self.settings.dump:
@@ -1576,34 +1609,33 @@ class Twitch:
             elif inventory_data[campaign_id].get("game") is None:
                 del inventory_data[campaign_id]
 
-        if self.settings.dump:
+        if self.settings.dump or self._dump_requested:
             # dump the campaigns data to the dump file
-            with open(DUMP_PATH, 'a', encoding="utf8") as file:
-                # we need to pre-process the inventory dump a little
-                dump_data: JsonType = deepcopy(inventory_data)
-                for campaign_data in dump_data.values():
-                    if not isinstance(campaign_data, dict):
-                        continue
-                    # replace ACL lists with a simple text description
-                    allow = campaign_data.get("allow")
-                    if (
-                        isinstance(allow, dict)
-                        and allow.get("isEnabled", True)
-                        and allow.get("channels")
-                    ):
-                        # simply count the channels included in the ACL
-                        allow["channels"] = f"{len(allow['channels'])} channels"
-                    # replace drop instance IDs, so they don't include user IDs
-                    for drop_data in campaign_data.get("timeBasedDrops") or []:
-                        self_data = drop_data.get("self") if isinstance(drop_data, dict) else None
-                        if isinstance(self_data, dict) and self_data.get("dropInstanceID"):
-                            self_data["dropInstanceID"] = "..."
-                json.dump(dump_data, file, indent=4, sort_keys=True)
-                file.write("\n\n")  # add 2x new line spacer
-                json.dump(
-                    inventory.get("gameEventDrops") or [],
-                    file, indent=4, sort_keys=True, default=str,
-                )
+            # (--dump appends; a dump requested from the web UI replaces the file)
+            requested, self._dump_requested = self._dump_requested, False
+            # we need to pre-process the inventory dump a little
+            dump_data: JsonType = deepcopy(inventory_data)
+            for campaign_data in dump_data.values():
+                if not isinstance(campaign_data, dict):
+                    continue
+                # replace ACL lists with a simple text description
+                allow = campaign_data.get("allow")
+                if (
+                    isinstance(allow, dict)
+                    and allow.get("isEnabled", True)
+                    and allow.get("channels")
+                ):
+                    # simply count the channels included in the ACL
+                    allow["channels"] = f"{len(allow['channels'])} channels"
+                # replace drop instance IDs, so they don't include user IDs
+                for drop_data in campaign_data.get("timeBasedDrops") or []:
+                    self_data = drop_data.get("self") if isinstance(drop_data, dict) else None
+                    if isinstance(self_data, dict) and self_data.get("dropInstanceID"):
+                        self_data["dropInstanceID"] = "..."
+            self._write_dump(
+                [dump_data, inventory.get("gameEventDrops") or []],
+                append=not requested,
+            )
 
         # use the merged data to create campaign objects
         campaigns: list[DropsCampaign] = [

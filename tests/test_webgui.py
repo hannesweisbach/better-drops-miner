@@ -219,5 +219,38 @@ class ConsoleOutputTests(unittest.IsolatedAsyncioTestCase):
             gui.close_window()
 
 
+class DumpTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.client = Twitch(Settings(make_args()))
+        self.gui = self.client.gui
+
+    async def asyncTearDown(self) -> None:
+        self.gui.close_window()
+
+    async def test_dump_without_twitch_writes_kick_data(self) -> None:
+        from better_drops_miner.constants import DUMP_PATH
+
+        self.client.settings.twitch_enabled = False
+        self.client.kick._api.last_payloads = {
+            "campaigns": {"data": [{"id": "c1"}]},
+            "progress": {"data": [{"id": "c1", "rewards": [{"id": "r", "claim_id": "secret"}]}]},
+        }
+        self.assertFalse(self.client.request_dump())
+        text = DUMP_PATH.read_text(encoding="utf8")
+        self.assertIn('"c1"', text)
+        self.assertNotIn("secret", text)
+        snapshot = self.gui._process_snapshot()["dump"]
+        self.assertFalse(snapshot["pending"])
+        self.assertIsNotNone(snapshot["written_at"])
+        self.assertEqual(snapshot["size"], len(text.encode("utf8")))
+
+    async def test_dump_with_twitch_waits_for_the_inventory_fetch(self) -> None:
+        self.client.settings.twitch_enabled = True
+        self.client._auth_state._logged_in.set()
+        self.assertTrue(self.client.request_dump())
+        self.assertTrue(self.gui._process_snapshot()["dump"]["pending"])
+        self.assertTrue(self.client._dump_requested)
+
+
 if __name__ == "__main__":
     unittest.main()

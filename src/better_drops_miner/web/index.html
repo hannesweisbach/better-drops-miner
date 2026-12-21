@@ -375,6 +375,23 @@
           <h3 class="card-subtitle card-subtitle-spaced">Kick <span class="muted small">(viewer websocket)</span></h3>
           <div id="kick-websocket" class="ws-list"></div>
         </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Debug dump</h2>
+          </div>
+          <p class="muted small">
+            For bug reports: fetches the Twitch campaigns again and writes the raw data, plus
+            Kick's last campaign and progress data, to <code id="dump-path">dump.dat</code>
+            (the same file <code>--dump</code> writes, but the miner keeps running). It holds your
+            campaign progress; drop instance and claim IDs are replaced with “...”.
+          </p>
+          <div class="list-actions">
+            <button id="create-dump-btn" class="btn btn-primary btn-small" type="button">Create dump</button>
+            <a id="download-dump-link" class="btn btn-small hidden" href="/api/dump" download>Download dump.dat</a>
+          </div>
+          <div class="muted small dump-status" id="dump-status"></div>
+        </section>
         </div>
       </div>
     </section>

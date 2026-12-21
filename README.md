@@ -39,7 +39,8 @@ Options:
                    (default: current directory)
 -v                 Increase logging verbosity (repeat up to 4 times)
 --log              Write logs to log.txt in the data directory
---dump             Record raw Twitch responses to dump.dat
+--dump             Record raw Twitch responses to dump.dat and exit
+                   (the Log tab's Create dump button does this without exiting)
 --version          Print the version
 ```
 
@@ -54,7 +55,7 @@ The miner's messages (the **Log** tab's output) are also printed to stdout; log 
 - **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and the Twitch channels.
 - **Campaigns**: the game selection (see below) next to the Twitch and Kick campaign lists, with progress, rewards, allowed channels and account link status. The filters are shared by both lists, and each campaign has a button to select or exclude its game.
 - **Settings**: the Twitch and Kick connections (login / session token, with an enable toggle per platform), general options (language, dark mode, drop claim notifications, proxy) and the Twitch-only advanced options (badge/emote support, extra available-drops check). Request timeouts adjust automatically based on observed request timings and failures.
-- **Log**: the live output and the websocket status (Twitch's event websockets, Kick's viewer websocket).
+- **Log**: the live output, the websocket status (Twitch's event websockets, Kick's viewer websocket), and **Create dump**: like `--dump`, but without exiting, it fetches the Twitch campaigns again and writes their raw data plus Kick's last campaign and progress responses to `dump.dat` in the data directory, for bug reports (also downloadable from there). Drop instance and claim IDs are replaced with `...`.
 - **Help**: links to the Twitch and Kick drop pages, how mining works on each platform, and token invalidation.
 
 Tabs can be opened directly, e.g. <http://127.0.0.1:8080/#log>.
