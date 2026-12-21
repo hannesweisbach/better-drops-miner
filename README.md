@@ -47,6 +47,8 @@ The data directory can also be set with the `DROPS_MINER_DATA_DIR` environment v
 
 Stop the process from the web UI's **Stop server** button, or with `Ctrl+C` / `SIGTERM`.
 
+The miner's messages (the **Log** tab's output) are also printed to stdout; log records (`-v`) go to stderr.
+
 ## Web interface
 
 - **Main**: a *Now mining* card with one column per platform (state, channel, campaign and drop progress, or why the platform is idle), and the Twitch channels.

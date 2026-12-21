@@ -104,6 +104,8 @@ async def _async_main(settings: Settings, launch_args: LaunchArgs) -> int:
 
     exit_status = 0
     client = Twitch(settings)
+    # the Output card's messages go to stdout too
+    client.gui.output.echo = True
     loop = asyncio.get_running_loop()
     if sys.platform != "win32":
         for sig in (signal.SIGINT, signal.SIGTERM):

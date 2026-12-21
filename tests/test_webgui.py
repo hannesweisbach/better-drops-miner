@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import io
 import logging
 import types
 import unittest
@@ -193,6 +195,27 @@ class SettingsAndLoginTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(settings.dark_mode)
         finally:
             await gui.stop_server()
+            gui.close_window()
+
+
+class ConsoleOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_output_echoes_to_stdout(self) -> None:
+        client = Twitch(Settings(make_args()))
+        gui = client.gui
+        try:
+            output = gui.output
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                output.print("not echoed")
+                output.echo = True
+                output.print("hello")
+                # log records are already printed by the logging handlers
+                output.print("a log record", echo=False)
+            lines = buffer.getvalue().splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].endswith(": hello"))
+            self.assertEqual(output.snapshot()[-1]["text"].split(": ", 1)[1], "a log record")
+        finally:
             gui.close_window()
 
 

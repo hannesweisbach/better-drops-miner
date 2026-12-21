@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import sys
 import time
 import traceback
 from collections import deque
@@ -459,8 +460,10 @@ class ConsoleOutput:
         self._gui = gui
         self.logs: deque[dict[str, Any]] = deque(maxlen=self.MAX_LOGS)
         self._seq: int = 0
+        # also write the miner's messages to stdout (set by the entrypoint)
+        self.echo: bool = False
 
-    def print(self, message: str) -> None:
+    def print(self, message: str, *, echo: bool = True) -> None:
         stamp = datetime.now().strftime("%X")
         if "\n" in message:
             message = message.replace("\n", f"\n{stamp}: ")
@@ -468,6 +471,10 @@ class ConsoleOutput:
         entry = {"id": self._seq, "time": stamp, "text": f"{stamp}: {message}"}
         self.logs.append(entry)
         self._gui.publish_now("log", entry)
+        if echo and self.echo:
+            # A closed or broken stdout must never stop the miner.
+            with suppress(Exception):
+                print(entry["text"], file=sys.stdout, flush=True)
 
     def snapshot(self) -> list[dict[str, Any]]:
         return list(self.logs)
@@ -480,7 +487,8 @@ class _WebOutputHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            self._output.print(self.format(record))
+            # log records reach the console through the logging handlers already
+            self._output.print(self.format(record), echo=False)
         except Exception:
             self.handleError(record)
 
