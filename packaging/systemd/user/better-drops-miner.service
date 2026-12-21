@@ -1,0 +1,29 @@
+# Better Drops Miner as a systemd user service.
+#
+#   pipx install better-drops-miner
+#   cp better-drops-miner.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now better-drops-miner
+#   loginctl enable-linger "$USER"   # keep it running while you are logged out
+#
+# Settings, cookies and the lock file go to ~/.local/state/better-drops-miner.
+# The web UI listens on http://127.0.0.1:8080. From another machine, use
+# `ssh -L 8080:127.0.0.1:8080 <this host>`: the web UI has no password.
+
+[Unit]
+Description=Better Drops Miner (Twitch and Kick drops)
+Documentation=https://github.com/hannesweisbach/better-drops-miner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+ExecStart=%h/.local/bin/drops-miner --no-gui --no-tray --data-dir %S/better-drops-miner
+StateDirectory=better-drops-miner
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

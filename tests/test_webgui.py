@@ -218,6 +218,22 @@ class ConsoleOutputTests(unittest.IsolatedAsyncioTestCase):
         finally:
             gui.close_window()
 
+    async def test_echo_without_timestamps_for_the_journal(self) -> None:
+        client = Twitch(Settings(make_args()))
+        gui = client.gui
+        try:
+            output = gui.output
+            output.echo = True
+            output.echo_timestamps = False
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                output.print("first\nsecond")
+            self.assertEqual(buffer.getvalue(), "first\nsecond\n")
+            # the web UI keeps its timestamps
+            self.assertRegex(output.snapshot()[-1]["text"], r"^\S+: first\n\S+: second$")
+        finally:
+            gui.close_window()
+
 
 class DumpTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:

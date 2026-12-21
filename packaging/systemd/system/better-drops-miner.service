@@ -1,0 +1,54 @@
+# Better Drops Miner as a system service, for a server without a desktop.
+#
+#   python3 -m venv /opt/better-drops-miner
+#   /opt/better-drops-miner/bin/pip install better-drops-miner
+#   cp better-drops-miner.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now better-drops-miner
+#
+# It runs as a temporary user (DynamicUser) and keeps its settings, cookies and
+# lock file in /var/lib/better-drops-miner. It cannot read home directories, so
+# Kick's browser cookie import finds nothing: paste the Kick token in the web UI.
+# The web UI listens on http://127.0.0.1:8080. From another machine, use
+# `ssh -L 8080:127.0.0.1:8080 <this host>`: the web UI has no password.
+
+[Unit]
+Description=Better Drops Miner (Twitch and Kick drops)
+Documentation=https://github.com/hannesweisbach/better-drops-miner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/opt/better-drops-miner/bin/drops-miner --no-gui --no-tray --data-dir %S/better-drops-miner
+StateDirectory=better-drops-miner
+DynamicUser=yes
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+
+# hardening
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
